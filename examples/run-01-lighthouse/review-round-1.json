@@ -1,0 +1,12 @@
+{
+  "pass": false,
+  "issues": [
+    {
+      "shot": "s3",
+      "kind": "continuity",
+      "problem": "The shot shows a ship\u2019s bridge with crew and a lighthouse in the distance, but it does not include the foghorn warning mentioned in the narration. The visible chart is also too prominent for the intended visual emphasis on matching lighthouse flashes and navigational guidance, though the main subject is still acceptable.",
+      "fix_prompt": "Sailors on a ship\u2019s bridge at night watching a distant lighthouse flash through fog, one sailor consulting an open nautical chart with no visible markings, a faint foghorn speaker or horn apparatus suggested on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark."
+    }
+  ],
+  "summary": "Shots s1 and s2 are consistent with the prompt and style. Shot s3 is mostly correct but misses the foghorn element from the narration, so the video does not fully pass."
+}

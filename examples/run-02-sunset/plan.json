@@ -1,0 +1,28 @@
+{
+  "title": "Why Sunsets Glow",
+  "logline": "Discover how sunlight and Earth's atmosphere turn evening skies orange and red.",
+  "style": "Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail, no text or letters.",
+  "shots": [
+    {
+      "id": "s1",
+      "narration": "At sunset, sunlight reaches us after traveling through much more of Earth's atmosphere.",
+      "image_prompt": "A low sun near the horizon sends a long, glowing beam through layers of evening air above a broad landscape, with the distant horizon softly lit. Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail. No text, no letters, no watermark.",
+      "caption": "A Longer Journey",
+      "seconds": 5.0
+    },
+    {
+      "id": "s2",
+      "narration": "Air scatters blue light in every direction, while more orange and red light keeps traveling toward our eyes.",
+      "image_prompt": "A naturalistic educational visualization of sunset light crossing a hazy atmosphere: cool blue glimmers scatter through the air while a warm orange-red beam continues toward a viewer on the ground, no diagrams or symbols. Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail. No text, no letters, no watermark.",
+      "caption": "Blue Light Scatters",
+      "seconds": 5.0
+    },
+    {
+      "id": "s3",
+      "narration": "That leftover warm light paints clouds and the horizon orange, red, and sometimes pink.",
+      "image_prompt": "A child seen from behind watches glowing orange and red clouds above a quiet horizon, with hints of pink in the fading sky and no visible signs or writing. Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail. No text, no letters, no watermark.",
+      "caption": "Warm Colors Remain",
+      "seconds": 5.0
+    }
+  ]
+}

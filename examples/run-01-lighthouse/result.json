@@ -1,0 +1,163 @@
+{
+  "prompt": "A 15-second narrated mini-documentary that explains how a lighthouse guides ships through fog at night.",
+  "title": "The Lighthouse",
+  "generated_at": "2026-12-19T12:52:48Z",
+  "plan": {
+    "title": "The Lighthouse",
+    "logline": "On a fogbound night, a lighthouse\u2019s repeating beam and warning horn help ships find their way along a dangerous coast.",
+    "style": "Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range.",
+    "shots": [
+      {
+        "id": "s1",
+        "narration": "As fog hides the coastline, a lighthouse rises above the water, its powerful lamp beginning to sweep the dark.",
+        "image_prompt": "A tall coastal lighthouse above choppy black water at night, dense fog veiling distant cliffs, its lamp just beginning to glow; Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.",
+        "caption": "Fog Covers The Coast",
+        "seconds": 5.0,
+        "render_seconds": 7.34
+      },
+      {
+        "id": "s2",
+        "narration": "A rotating Fresnel lens sends bright, repeating flashes outward, giving sailors a beacon they can recognize through the haze.",
+        "image_prompt": "Close view of a rotating Fresnel lens inside a lighthouse lantern room, brilliant beam cutting across drifting fog toward the sea; Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.",
+        "caption": "A Beacon Through Haze",
+        "seconds": 5.0,
+        "render_seconds": 8.57
+      },
+      {
+        "id": "s3",
+        "narration": "From a ship\u2019s bridge, the crew matches the flashes to their chart while the foghorn warns of nearby shore.",
+        "image_prompt": "Sailors on a ship\u2019s bridge at night watching a distant lighthouse flash through fog, one sailor clearly consulting an open nautical chart with no readable markings, another sailor looking out toward the lighthouse and matching the flashes, a foghorn apparatus visibly mounted on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.",
+        "caption": "Guided Safely Alongshore",
+        "seconds": 5.0,
+        "render_seconds": 7.06,
+        "repair_note": "The bridge scene includes visible radar/console screens with markings and a nautical chart that appears blank but not clearly matched to the narration's requested chart-reading moment; the overall composition does not clearly emphasize the crew matching lighthouse flashes to their chart, and the foghorn is only weakly suggested."
+      }
+    ]
+  },
+  "models": {
+    "plan": "openai/gpt-6-luna",
+    "image": "microsoft/mai-image-2.7",
+    "audio": "openai/tts-1",
+    "vision": "openai/gpt-5.4-mini"
+  },
+  "voice": "nova",
+  "output": {
+    "file": "final.mp4",
+    "duration_s": 23.0,
+    "size_bytes": 6978764,
+    "video": {
+      "codec": "h264",
+      "width": 1280,
+      "height": 720,
+      "fps": "5291520/176461",
+      "pix_fmt": "yuvj420p"
+    },
+    "audio": {
+      "codec": "aac",
+      "sample_rate": "48000",
+      "channels": 1
+    },
+    "technical_pass": true
+  },
+  "media_url": "https://media.pollinations.ai/8c94ac62-f25d-4d77-a75f-d8c586459ba0",
+  "review_rounds": [
+    {
+      "round": 1,
+      "verdict": {
+        "pass": false,
+        "issues": [
+          {
+            "shot": "s3",
+            "kind": "continuity",
+            "problem": "The shot shows a ship\u2019s bridge with crew and a lighthouse in the distance, but it does not include the foghorn warning mentioned in the narration. The visible chart is also too prominent for the intended visual emphasis on matching lighthouse flashes and navigational guidance, though the main subject is still acceptable.",
+            "fix_prompt": "Sailors on a ship\u2019s bridge at night watching a distant lighthouse flash through fog, one sailor consulting an open nautical chart with no visible markings, a faint foghorn speaker or horn apparatus suggested on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark."
+          }
+        ],
+        "summary": "Shots s1 and s2 are consistent with the prompt and style. Shot s3 is mostly correct but misses the foghorn element from the narration, so the video does not fully pass."
+      }
+    },
+    {
+      "round": 2,
+      "verdict": {
+        "pass": false,
+        "issues": [
+          {
+            "shot": "s3",
+            "kind": "subject",
+            "problem": "The bridge scene includes visible radar/console screens with markings and a nautical chart that appears blank but not clearly matched to the narration's requested chart-reading moment; the overall composition does not clearly emphasize the crew matching lighthouse flashes to their chart, and the foghorn is only weakly suggested.",
+            "fix_prompt": "Sailors on a ship\u2019s bridge at night watching a distant lighthouse flash through fog, one sailor clearly consulting an open nautical chart with no readable markings, another sailor looking out toward the lighthouse and matching the flashes, a foghorn apparatus visibly mounted on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark."
+          }
+        ],
+        "summary": "Shots 1 and 2 match the prompt and maintain style. Shot 3 partially misses the narration emphasis on chart-matching and the foghorn, so the video does not fully pass."
+      }
+    },
+    {
+      "round": 3,
+      "verdict": {
+        "pass": true,
+        "issues": [],
+        "summary": "All three shots match the narration and shared photorealistic documentary style. The title and caption bands are present as required, and there are no problematic text artifacts, blanks, framing errors, or continuity issues."
+      }
+    }
+  ],
+  "cost": {
+    "balance_before": {
+      "balance": 16.74280249,
+      "accountBalance": {
+        "total": 42.2861048,
+        "tier": 42.2861048,
+        "paid": 0,
+        "requestLimit": 5
+      }
+    },
+    "balance_after": {
+      "balance": 16.68225236,
+      "accountBalance": {
+        "total": 42.22555467,
+        "tier": 42.22555467,
+        "paid": 0,
+        "requestLimit": 5
+      }
+    },
+    "total_credits_spent_usd": 0.06055,
+    "usage_records": [
+      {
+        "timestamp": "2026-12-19 12:51:26",
+        "type": "generate.text",
+        "model": "openai/gpt-5.4-mini",
+        "cost_usd": 0.00297,
+        "meter_source": "tier"
+      },
+      {
+        "timestamp": "2026-12-19 12:51:30",
+        "type": "generate.image",
+        "model": "microsoft/mai-image-2.7",
+        "cost_usd": 0.0260415,
+        "meter_source": "tier"
+      },
+      {
+        "timestamp": "2026-12-19 12:52:06",
+        "type": "generate.text",
+        "model": "openai/gpt-5.4-mini",
+        "cost_usd": 0.00300038,
+        "meter_source": "tier"
+      },
+      {
+        "timestamp": "2026-12-19 12:52:10",
+        "type": "generate.image",
+        "model": "microsoft/mai-image-2.7",
+        "cost_usd": 0.026079,
+        "meter_source": "tier"
+      },
+      {
+        "timestamp": "2026-12-19 12:52:44",
+        "type": "generate.text",
+        "model": "openai/gpt-5.4-mini",
+        "cost_usd": 0.00245925,
+        "meter_source": "tier"
+      }
+    ],
+    "usage_total_usd": 0.06055,
+    "note": "Successful run only (review rounds 1-3). Balance difference matches the usage rows."
+  }
+}

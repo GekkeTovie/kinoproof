@@ -1,0 +1,28 @@
+2026-12-19T12:57:14Z [start] KinoProof run; prompt='A 15-second narrated explainer for curious kids: why the sky turns orange and red at sunset.'
+2026-12-19T12:57:14Z [plan] requesting a 3-shot cut plan from openai/gpt-6-luna
+2026-12-19T12:57:14Z [plan] title='Why Sunsets Glow' shots=['s1', 's2', 's3']
+2026-12-19T12:57:14Z [plan] s1: 5.0s caption='A Longer Journey' narration="At sunset, sunlight reaches us after traveling through much more of Earth's atmosphere."
+2026-12-19T12:57:14Z [plan] s2: 5.0s caption='Blue Light Scatters' narration='Air scatters blue light in every direction, while more orange and red light keeps traveling toward our eyes.'
+2026-12-19T12:57:14Z [plan] s3: 5.0s caption='Warm Colors Remain' narration='That leftover warm light paints clouds and the horizon orange, red, and sometimes pink.'
+2026-12-19T12:57:14Z [generate] s1: image (microsoft/mai-image-2.7, seed 19, attempt 1)
+2026-12-19T12:57:15Z [generate] s1: wrote s1.jpg (243 KB, image/jpeg)
+2026-12-19T12:57:15Z [generate] s1: narration (openai/tts-1, voice nova)
+2026-12-19T12:57:15Z [generate] s1: narration 5.57s (129 KB)
+2026-12-19T12:57:15Z [generate] s2: image (microsoft/mai-image-2.7, seed 32, attempt 1)
+2026-12-19T12:57:15Z [generate] s2: wrote s2.jpg (227 KB, image/jpeg)
+2026-12-19T12:57:15Z [generate] s2: narration (openai/tts-1, voice nova)
+2026-12-19T12:57:16Z [generate] s2: narration 6.67s (150 KB)
+2026-12-19T12:57:16Z [generate] s3: image (microsoft/mai-image-2.7, seed 45, attempt 1)
+2026-12-19T12:57:16Z [generate] s3: wrote s3.jpg (249 KB, image/jpeg)
+2026-12-19T12:57:16Z [generate] s3: narration (openai/tts-1, voice nova)
+2026-12-19T12:57:16Z [generate] s3: narration 5.42s (126 KB)
+2026-12-19T12:57:16Z [compose] s1: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 6.17s
+2026-12-19T12:57:17Z [compose] s2: ken-burns-out, caption band + title overlay (drawtext), fade, loudnorm, 7.27s
+2026-12-19T12:57:19Z [compose] s3: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 6.02s
+2026-12-19T12:57:20Z [compose] concat 3 shots (concat demuxer, stream copy) -> final.mp4
+2026-12-19T12:57:24Z [review] round 1: pass=True issues=0 summary='All three shots match the narration and maintain a consistent photorealistic sunset style. Title and caption bands are present as intended, and there are no harmful text artifacts, blank frames, or framing problems.'
+2026-12-19T12:57:24Z [review] round 1: vision sign-off passed
+2026-12-19T12:57:24Z [deliver] ffprobe: 19.49s 1280x720 h264/897024/29911 audio={'codec': 'aac', 'sample_rate': '48000', 'channels': 1}
+2026-12-19T12:57:24Z [deliver] uploading final.mp4 (5839 KB) to media.pollinations.ai
+2026-12-19T12:57:26Z [deliver] media link: https://media.pollinations.ai/d110f97a-ad4c-48c7-ae5b-1aa14c18eddd
+2026-12-19T12:57:26Z [done] final.mp4 19.49s cost=$0.001798 media=https://media.pollinations.ai/d110f97a-ad4c-48c7-ae5b-1aa14c18eddd

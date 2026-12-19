@@ -1,0 +1,52 @@
+2026-12-19T12:51:17Z [start] KinoProof run; prompt='A 15-second narrated mini-documentary that explains how a lighthouse guides ships through fog at night.'
+2026-12-19T12:51:17Z [plan] requesting a 3-shot cut plan from openai/gpt-6-luna
+2026-12-19T12:51:17Z [plan] title='The Lighthouse' shots=['s1', 's2', 's3']
+2026-12-19T12:51:17Z [plan] s1: 5.0s caption='Fog Covers The Coast' narration='As fog hides the coastline, a lighthouse rises above the water, its powerful lamp beginning to sweep the dark.'
+2026-12-19T12:51:17Z [plan] s2: 5.0s caption='A Beacon Through Haze' narration='A rotating Fresnel lens sends bright, repeating flashes outward, giving sailors a beacon they can recognize through the haze.'
+2026-12-19T12:51:17Z [plan] s3: 5.0s caption='Guided Safely Alongshore' narration='From a ship’s bridge, the crew matches the flashes to their chart while the foghorn warns of nearby shore.'
+2026-12-19T12:51:17Z [generate] s1: image (microsoft/mai-image-2.7, seed 71, attempt 1)
+2026-12-19T12:51:17Z [generate] s1: wrote s1.jpg (220 KB, image/jpeg)
+2026-12-19T12:51:17Z [generate] s1: narration (openai/tts-1, voice nova)
+2026-12-19T12:51:18Z [generate] s1: narration 6.74s (152 KB)
+2026-12-19T12:51:18Z [generate] s2: image (microsoft/mai-image-2.7, seed 84, attempt 1)
+2026-12-19T12:51:18Z [generate] s2: wrote s2.jpg (270 KB, image/jpeg)
+2026-12-19T12:51:18Z [generate] s2: narration (openai/tts-1, voice nova)
+2026-12-19T12:51:18Z [generate] s2: narration 7.97s (176 KB)
+2026-12-19T12:51:18Z [generate] s3: image (microsoft/mai-image-2.7, seed 97, attempt 1)
+2026-12-19T12:51:19Z [generate] s3: wrote s3.jpg (189 KB, image/jpeg)
+2026-12-19T12:51:19Z [generate] s3: narration (openai/tts-1, voice nova)
+2026-12-19T12:51:19Z [generate] s3: narration 6.46s (146 KB)
+2026-12-19T12:51:19Z [compose] s1: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 7.34s
+2026-12-19T12:51:21Z [compose] s2: ken-burns-out, caption band + title overlay (drawtext), fade, loudnorm, 8.57s
+2026-12-19T12:51:23Z [compose] s3: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 7.06s
+2026-12-19T12:51:24Z [compose] concat 3 shots (concat demuxer, stream copy) -> final.mp4
+2026-12-19T12:51:30Z [review] round 1: pass=False issues=1 summary='Shots s1 and s2 are consistent with the prompt and style. Shot s3 is mostly correct but misses the foghorn element from the narration, so the video does not fully pass.'
+2026-12-19T12:51:30Z [review] round 1: issue shot=s3 kind=continuity problem='The shot shows a ship’s bridge with crew and a lighthouse in the distance, but it does not include the foghorn warning mentioned in the narration. The visible chart is also too prominent for the intended visual emphasis on matching lighthouse flashes and navigational guidance, though the main subject is still acceptable.'
+2026-12-19T12:51:30Z [repair] round 1: regenerate s3 because 'The shot shows a ship’s bridge with crew and a lighthouse in the distance, but it does not include the foghorn warning mentioned in the narration. The visible chart is also too prominent for the intended visual emphasis on matching lighthouse flashes and navigational guidance, though the main subject is still acceptable.'
+2026-12-19T12:51:30Z [repair] round 1: old prompt='Sailors on a ship’s bridge at night watching a distant lighthouse flash through fog, one sailor checking an open nautical chart with no visible markings, dark coast barely visible; Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.'
+2026-12-19T12:51:30Z [repair] round 1: new prompt='Sailors on a ship’s bridge at night watching a distant lighthouse flash through fog, one sailor consulting an open nautical chart with no visible markings, a faint foghorn speaker or horn apparatus suggested on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.'
+2026-12-19T12:51:30Z [generate] s3: image (microsoft/mai-image-2.7, seed 168, attempt 2)
+2026-12-19T12:51:59Z [generate] s3: wrote s3.jpg (197 KB, image/jpeg)
+2026-12-19T12:51:59Z [repair] round 1: changed ['s3:image']; re-rendering
+2026-12-19T12:51:59Z [compose] s1: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 7.34s
+2026-12-19T12:52:00Z [compose] s2: ken-burns-out, caption band + title overlay (drawtext), fade, loudnorm, 8.57s
+2026-12-19T12:52:02Z [compose] s3: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 7.06s
+2026-12-19T12:52:04Z [compose] concat 3 shots (concat demuxer, stream copy) -> final.mp4
+2026-12-19T12:52:09Z [review] round 2: pass=False issues=1 summary='Shots 1 and 2 match the prompt and maintain style. Shot 3 partially misses the narration emphasis on chart-matching and the foghorn, so the video does not fully pass.'
+2026-12-19T12:52:09Z [review] round 2: issue shot=s3 kind=subject problem="The bridge scene includes visible radar/console screens with markings and a nautical chart that appears blank but not clearly matched to the narration's requested chart-reading moment; the overall composition does not clearly emphasize the crew matching lighthouse flashes to their chart, and the foghorn is only weakly suggested."
+2026-12-19T12:52:09Z [repair] round 2: regenerate s3 because "The bridge scene includes visible radar/console screens with markings and a nautical chart that appears blank but not clearly matched to the narration's requested chart-reading moment; the overall composition does not clearly emphasize the crew matching lighthouse flashes to their chart, and the foghorn is only weakly suggested."
+2026-12-19T12:52:09Z [repair] round 2: old prompt='Sailors on a ship’s bridge at night watching a distant lighthouse flash through fog, one sailor consulting an open nautical chart with no visible markings, a faint foghorn speaker or horn apparatus suggested on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.'
+2026-12-19T12:52:09Z [repair] round 2: new prompt='Sailors on a ship’s bridge at night watching a distant lighthouse flash through fog, one sailor clearly consulting an open nautical chart with no readable markings, another sailor looking out toward the lighthouse and matching the flashes, a foghorn apparatus visibly mounted on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.'
+2026-12-19T12:52:09Z [generate] s3: image (microsoft/mai-image-2.7, seed 265, attempt 3)
+2026-12-19T12:52:38Z [generate] s3: wrote s3.jpg (225 KB, image/jpeg)
+2026-12-19T12:52:38Z [repair] round 2: changed ['s3:image']; re-rendering
+2026-12-19T12:52:38Z [compose] s1: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 7.34s
+2026-12-19T12:52:39Z [compose] s2: ken-burns-out, caption band + title overlay (drawtext), fade, loudnorm, 8.57s
+2026-12-19T12:52:41Z [compose] s3: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 7.06s
+2026-12-19T12:52:42Z [compose] concat 3 shots (concat demuxer, stream copy) -> final.mp4
+2026-12-19T12:52:47Z [review] round 3: pass=True issues=0 summary='All three shots match the narration and shared photorealistic documentary style. The title and caption bands are present as required, and there are no problematic text artifacts, blanks, framing errors, or continuity issues.'
+2026-12-19T12:52:47Z [review] round 3: vision sign-off passed
+2026-12-19T12:52:47Z [deliver] ffprobe: 23.0s 1280x720 h264/5291520/176461 audio={'codec': 'aac', 'sample_rate': '48000', 'channels': 1}
+2026-12-19T12:52:47Z [deliver] uploading final.mp4 (6815 KB) to media.pollinations.ai
+2026-12-19T12:52:48Z [deliver] media link: https://media.pollinations.ai/8c94ac62-f25d-4d77-a75f-d8c586459ba0
+2026-12-19T12:52:48Z [done] final.mp4 23.0s cost=$0.06055 media=https://media.pollinations.ai/8c94ac62-f25d-4d77-a75f-d8c586459ba0

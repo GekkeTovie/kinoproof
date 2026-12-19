@@ -1,0 +1,28 @@
+{
+  "title": "The Lighthouse",
+  "logline": "On a fogbound night, a lighthouse\u2019s repeating beam and warning horn help ships find their way along a dangerous coast.",
+  "style": "Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range.",
+  "shots": [
+    {
+      "id": "s1",
+      "narration": "As fog hides the coastline, a lighthouse rises above the water, its powerful lamp beginning to sweep the dark.",
+      "image_prompt": "A tall coastal lighthouse above choppy black water at night, dense fog veiling distant cliffs, its lamp just beginning to glow; Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.",
+      "caption": "Fog Covers The Coast",
+      "seconds": 5.0
+    },
+    {
+      "id": "s2",
+      "narration": "A rotating Fresnel lens sends bright, repeating flashes outward, giving sailors a beacon they can recognize through the haze.",
+      "image_prompt": "Close view of a rotating Fresnel lens inside a lighthouse lantern room, brilliant beam cutting across drifting fog toward the sea; Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.",
+      "caption": "A Beacon Through Haze",
+      "seconds": 5.0
+    },
+    {
+      "id": "s3",
+      "narration": "From a ship\u2019s bridge, the crew matches the flashes to their chart while the foghorn warns of nearby shore.",
+      "image_prompt": "Sailors on a ship\u2019s bridge at night watching a distant lighthouse flash through fog, one sailor checking an open nautical chart with no visible markings, dark coast barely visible; Photorealistic cinematic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark.",
+      "caption": "Guided Safely Alongshore",
+      "seconds": 5.0
+    }
+  ]
+}

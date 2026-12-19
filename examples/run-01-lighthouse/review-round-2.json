@@ -1,0 +1,12 @@
+{
+  "pass": false,
+  "issues": [
+    {
+      "shot": "s3",
+      "kind": "subject",
+      "problem": "The bridge scene includes visible radar/console screens with markings and a nautical chart that appears blank but not clearly matched to the narration's requested chart-reading moment; the overall composition does not clearly emphasize the crew matching lighthouse flashes to their chart, and the foghorn is only weakly suggested.",
+      "fix_prompt": "Sailors on a ship\u2019s bridge at night watching a distant lighthouse flash through fog, one sailor clearly consulting an open nautical chart with no readable markings, another sailor looking out toward the lighthouse and matching the flashes, a foghorn apparatus visibly mounted on deck, dark coast barely visible, cinematic photorealistic documentary, cool midnight palette, natural coastal haze, precise practical lighting, gentle film grain, wide dynamic range. No text, no letters, no watermark."
+    }
+  ],
+  "summary": "Shots 1 and 2 match the prompt and maintain style. Shot 3 partially misses the narration emphasis on chart-matching and the foghorn, so the video does not fully pass."
+}

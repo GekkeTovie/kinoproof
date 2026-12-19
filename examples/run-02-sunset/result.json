@@ -1,0 +1,104 @@
+{
+  "prompt": "A 15-second narrated explainer for curious kids: why the sky turns orange and red at sunset.",
+  "title": "Why Sunsets Glow",
+  "generated_at": "2026-12-19T12:57:26Z",
+  "plan": {
+    "title": "Why Sunsets Glow",
+    "logline": "Discover how sunlight and Earth's atmosphere turn evening skies orange and red.",
+    "style": "Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail, no text or letters.",
+    "shots": [
+      {
+        "id": "s1",
+        "narration": "At sunset, sunlight reaches us after traveling through much more of Earth's atmosphere.",
+        "image_prompt": "A low sun near the horizon sends a long, glowing beam through layers of evening air above a broad landscape, with the distant horizon softly lit. Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail. No text, no letters, no watermark.",
+        "caption": "A Longer Journey",
+        "seconds": 5.0,
+        "render_seconds": 6.17
+      },
+      {
+        "id": "s2",
+        "narration": "Air scatters blue light in every direction, while more orange and red light keeps traveling toward our eyes.",
+        "image_prompt": "A naturalistic educational visualization of sunset light crossing a hazy atmosphere: cool blue glimmers scatter through the air while a warm orange-red beam continues toward a viewer on the ground, no diagrams or symbols. Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail. No text, no letters, no watermark.",
+        "caption": "Blue Light Scatters",
+        "seconds": 5.0,
+        "render_seconds": 7.27
+      },
+      {
+        "id": "s3",
+        "narration": "That leftover warm light paints clouds and the horizon orange, red, and sometimes pink.",
+        "image_prompt": "A child seen from behind watches glowing orange and red clouds above a quiet horizon, with hints of pink in the fading sky and no visible signs or writing. Photorealistic cinematic photography, natural light, warm atmospheric color, gentle contrast, child-friendly wonder, realistic landscapes, crisp detail. No text, no letters, no watermark.",
+        "caption": "Warm Colors Remain",
+        "seconds": 5.0,
+        "render_seconds": 6.02
+      }
+    ]
+  },
+  "models": {
+    "plan": "openai/gpt-6-luna",
+    "image": "microsoft/mai-image-2.7",
+    "audio": "openai/tts-1",
+    "vision": "openai/gpt-5.4-mini"
+  },
+  "voice": "nova",
+  "output": {
+    "file": "final.mp4",
+    "duration_s": 19.49,
+    "size_bytes": 5979562,
+    "video": {
+      "codec": "h264",
+      "width": 1280,
+      "height": 720,
+      "fps": "897024/29911",
+      "pix_fmt": "yuvj420p"
+    },
+    "audio": {
+      "codec": "aac",
+      "sample_rate": "48000",
+      "channels": 1
+    },
+    "technical_pass": true
+  },
+  "media_url": "https://media.pollinations.ai/d110f97a-ad4c-48c7-ae5b-1aa14c18eddd",
+  "review_rounds": [
+    {
+      "round": 1,
+      "verdict": {
+        "pass": true,
+        "issues": [],
+        "summary": "All three shots match the narration and maintain a consistent photorealistic sunset style. Title and caption bands are present as intended, and there are no harmful text artifacts, blank frames, or framing problems."
+      }
+    }
+  ],
+  "cost": {
+    "balance_before": {
+      "balance": 16.5947065,
+      "accountBalance": {
+        "total": 42.13800881,
+        "tier": 42.13800881,
+        "paid": 0,
+        "requestLimit": 5
+      }
+    },
+    "balance_after": {
+      "balance": 16.59290819,
+      "accountBalance": {
+        "total": 42.1362105,
+        "tier": 42.1362105,
+        "paid": 0,
+        "requestLimit": 5
+      }
+    },
+    "total_credits_spent_usd": 0.001798,
+    "usage_records": [
+      {
+        "timestamp": "2026-12-19 12:57:21",
+        "type": "generate.text",
+        "model": "openai/gpt-5.4-mini",
+        "cost_usd": 0.00179831,
+        "meter_source": "tier"
+      }
+    ],
+    "usage_total_usd": 0.001798,
+    "note": "Successful run (review round 1 pass). Images and narration were cache hits from the earlier attempt at 12:53-12:55, so only the vision call was charged; that first attempt cost $0.087546 and is in director.log history."
+  }
+}
