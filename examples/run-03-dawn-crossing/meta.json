@@ -1,0 +1,29 @@
+{
+  "id": "run-03-dawn-crossing",
+  "example": true,
+  "title": "Dawn Crossing",
+  "prompt": "A 12-second narrated clip about a paper boat crossing a rain puddle at dawn.",
+  "status": "done",
+  "outcome": "pass",
+  "duration_s": 12.65,
+  "cost_usd": 0.083083,
+  "created_at": "2026-12-19T20:42:34Z",
+  "ended_at": "2026-12-19T20:44:42Z",
+  "media_url": "https://media.pollinations.ai/eabd7e0a-ef2a-42d3-b487-dfbe4119860b",
+  "review_pass": true,
+  "warnings": [],
+  "options": {
+    "shots": 3,
+    "voice": "nova",
+    "seed": 42,
+    "max_repairs": 2,
+    "max_cost": 0.25,
+    "title": null
+  },
+  "view_token": "WERB0r4EJobWlbFJVctS0PSjNx-DOu8w",
+  "studio_run_id": "run-20261219-204234-fe3b7c",
+  "version": 1,
+  "parent_id": null,
+  "root_id": null,
+  "published_at": "2026-12-19T23:22:50Z"
+}

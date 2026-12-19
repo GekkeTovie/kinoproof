@@ -1,0 +1,87 @@
+{"v":1,"seq":1,"ts":"2026-12-19T20:42:35Z","type":"run.start","data":{"prompt":"A 12-second narrated clip about a paper boat crossing a rain puddle at dawn.","options":{"shots":3,"voice":"nova","seed":42,"max_repairs":2,"max_cost":0.25,"title":null}}}
+{"v":1,"seq":2,"ts":"2026-12-19T20:42:35Z","type":"phase.start","data":{"phase":"plan"}}
+{"v":1,"seq":3,"ts":"2026-12-19T20:42:35Z","type":"log.line","data":{"stage":"start","message":"KinoProof run; prompt='A 12-second narrated clip about a paper boat crossing a rain puddle at dawn.'"}}
+{"v":1,"seq":4,"ts":"2026-12-19T20:42:35Z","type":"cost.update","data":{"spent_usd":0.0,"balance_total":41.83428647,"limit_usd":0.25}}
+{"v":1,"seq":5,"ts":"2026-12-19T20:42:35Z","type":"log.line","data":{"stage":"plan","message":"requesting a 3-shot cut plan from openai/gpt-6-luna"}}
+{"v":1,"seq":6,"ts":"2026-12-19T20:42:40Z","type":"log.line","data":{"stage":"plan","message":"title='Dawn Crossing' shots=['s1', 's2', 's3']"}}
+{"v":1,"seq":7,"ts":"2026-12-19T20:42:40Z","type":"log.line","data":{"stage":"plan","message":"s1: 4.0s caption='A Quiet Beginning' narration='At dawn, a paper boat waits at the puddle’s edge.'"}}
+{"v":1,"seq":8,"ts":"2026-12-19T20:42:40Z","type":"log.line","data":{"stage":"plan","message":"s2: 4.0s caption='Across The Ripples' narration='A soft breeze sends it drifting across rippling water.'"}}
+{"v":1,"seq":9,"ts":"2026-12-19T20:42:40Z","type":"log.line","data":{"stage":"plan","message":"s3: 4.0s caption='Morning’s Golden Shore' narration='It reaches the far curb as morning spills gold across the water.'"}}
+{"v":1,"seq":10,"ts":"2026-12-19T20:42:40Z","type":"cost.update","data":{"spent_usd":0.000226,"balance_total":41.83406049,"limit_usd":0.25}}
+{"v":1,"seq":11,"ts":"2026-12-19T20:42:40Z","type":"plan.ready","data":{"title":"Dawn Crossing","logline":"A tiny paper boat rides a rain puddle through the first light of dawn.","style":"Photorealistic cinematic macro photography, cool dawn blue and amber light, shallow depth of field, gentle film grain, natural rain.","shots":[{"id":"s1","narration":"At dawn, a paper boat waits at the puddle’s edge.","caption":"A Quiet Beginning","seconds":4.0},{"id":"s2","narration":"A soft breeze sends it drifting across rippling water.","caption":"Across The Ripples","seconds":4.0},{"id":"s3","narration":"It reaches the far curb as morning spills gold across the water.","caption":"Morning’s Golden Shore","seconds":4.0}]}}
+{"v":1,"seq":12,"ts":"2026-12-19T20:42:40Z","type":"shot.status","data":{"shot":"s1","index":0,"status":"planned","narration":"At dawn, a paper boat waits at the puddle’s edge.","caption":"A Quiet Beginning","planned_seconds":4.0}}
+{"v":1,"seq":13,"ts":"2026-12-19T20:42:40Z","type":"shot.status","data":{"shot":"s2","index":1,"status":"planned","narration":"A soft breeze sends it drifting across rippling water.","caption":"Across The Ripples","planned_seconds":4.0}}
+{"v":1,"seq":14,"ts":"2026-12-19T20:42:40Z","type":"shot.status","data":{"shot":"s3","index":2,"status":"planned","narration":"It reaches the far curb as morning spills gold across the water.","caption":"Morning’s Golden Shore","planned_seconds":4.0}}
+{"v":1,"seq":15,"ts":"2026-12-19T20:42:40Z","type":"phase.end","data":{"phase":"plan","seconds":5.4}}
+{"v":1,"seq":16,"ts":"2026-12-19T20:42:40Z","type":"phase.start","data":{"phase":"generate"}}
+{"v":1,"seq":17,"ts":"2026-12-19T20:42:40Z","type":"shot.status","data":{"shot":"s1","status":"image-generating","attempt":1}}
+{"v":1,"seq":18,"ts":"2026-12-19T20:42:40Z","type":"log.line","data":{"stage":"generate","message":"s1: image (microsoft/mai-image-2.7, seed 42, attempt 1)"}}
+{"v":1,"seq":19,"ts":"2026-12-19T20:43:08Z","type":"log.line","data":{"stage":"generate","message":"s1: wrote s1.jpg (237 KB, image/jpeg)"}}
+{"v":1,"seq":20,"ts":"2026-12-19T20:43:08Z","type":"shot.media","data":{"shot":"s1","kind":"image","file":"shots/s1.jpg","bytes":243320}}
+{"v":1,"seq":21,"ts":"2026-12-19T20:43:08Z","type":"cost.update","data":{"spent_usd":0.026204,"balance_total":41.80808274,"limit_usd":0.25}}
+{"v":1,"seq":22,"ts":"2026-12-19T20:43:08Z","type":"shot.status","data":{"shot":"s1","status":"image-ready"}}
+{"v":1,"seq":23,"ts":"2026-12-19T20:43:08Z","type":"shot.status","data":{"shot":"s1","status":"audio-generating"}}
+{"v":1,"seq":24,"ts":"2026-12-19T20:43:08Z","type":"log.line","data":{"stage":"generate","message":"s1: narration (openai/tts-1, voice nova)"}}
+{"v":1,"seq":25,"ts":"2026-12-19T20:43:25Z","type":"log.line","data":{"stage":"generate","message":"s1: narration 2.69s (72 KB)"}}
+{"v":1,"seq":26,"ts":"2026-12-19T20:43:25Z","type":"shot.media","data":{"shot":"s1","kind":"audio","file":"shots/s1.mp3","bytes":74666}}
+{"v":1,"seq":27,"ts":"2026-12-19T20:43:25Z","type":"cost.update","data":{"spent_usd":0.026939,"balance_total":41.80734774,"limit_usd":0.25}}
+{"v":1,"seq":28,"ts":"2026-12-19T20:43:25Z","type":"shot.status","data":{"shot":"s1","status":"audio-ready"}}
+{"v":1,"seq":29,"ts":"2026-12-19T20:43:25Z","type":"shot.status","data":{"shot":"s2","status":"image-generating","attempt":1}}
+{"v":1,"seq":30,"ts":"2026-12-19T20:43:25Z","type":"log.line","data":{"stage":"generate","message":"s2: image (microsoft/mai-image-2.7, seed 55, attempt 1)"}}
+{"v":1,"seq":31,"ts":"2026-12-19T20:43:54Z","type":"log.line","data":{"stage":"generate","message":"s2: wrote s2.jpg (234 KB, image/jpeg)"}}
+{"v":1,"seq":32,"ts":"2026-12-19T20:43:54Z","type":"shot.media","data":{"shot":"s2","kind":"image","file":"shots/s2.jpg","bytes":240292}}
+{"v":1,"seq":33,"ts":"2026-12-19T20:43:55Z","type":"cost.update","data":{"spent_usd":0.052905,"balance_total":41.78138124,"limit_usd":0.25}}
+{"v":1,"seq":34,"ts":"2026-12-19T20:43:55Z","type":"shot.status","data":{"shot":"s2","status":"image-ready"}}
+{"v":1,"seq":35,"ts":"2026-12-19T20:43:55Z","type":"shot.status","data":{"shot":"s2","status":"audio-generating"}}
+{"v":1,"seq":36,"ts":"2026-12-19T20:43:55Z","type":"log.line","data":{"stage":"generate","message":"s2: narration (openai/tts-1, voice nova)"}}
+{"v":1,"seq":37,"ts":"2026-12-19T20:43:58Z","type":"log.line","data":{"stage":"generate","message":"s2: narration 3.34s (85 KB)"}}
+{"v":1,"seq":38,"ts":"2026-12-19T20:43:58Z","type":"shot.media","data":{"shot":"s2","kind":"audio","file":"shots/s2.mp3","bytes":87626}}
+{"v":1,"seq":39,"ts":"2026-12-19T20:43:58Z","type":"cost.update","data":{"spent_usd":0.053715,"balance_total":41.78057124,"limit_usd":0.25}}
+{"v":1,"seq":40,"ts":"2026-12-19T20:43:58Z","type":"shot.status","data":{"shot":"s2","status":"audio-ready"}}
+{"v":1,"seq":41,"ts":"2026-12-19T20:43:58Z","type":"shot.status","data":{"shot":"s3","status":"image-generating","attempt":1}}
+{"v":1,"seq":42,"ts":"2026-12-19T20:43:58Z","type":"log.line","data":{"stage":"generate","message":"s3: image (microsoft/mai-image-2.7, seed 68, attempt 1)"}}
+{"v":1,"seq":43,"ts":"2026-12-19T20:44:26Z","type":"log.line","data":{"stage":"generate","message":"s3: wrote s3.jpg (247 KB, image/jpeg)"}}
+{"v":1,"seq":44,"ts":"2026-12-19T20:44:26Z","type":"shot.media","data":{"shot":"s3","kind":"image","file":"shots/s3.jpg","bytes":253168}}
+{"v":1,"seq":45,"ts":"2026-12-19T20:44:26Z","type":"cost.update","data":{"spent_usd":0.079674,"balance_total":41.75461224,"limit_usd":0.25}}
+{"v":1,"seq":46,"ts":"2026-12-19T20:44:26Z","type":"shot.status","data":{"shot":"s3","status":"image-ready"}}
+{"v":1,"seq":47,"ts":"2026-12-19T20:44:26Z","type":"shot.status","data":{"shot":"s3","status":"audio-generating"}}
+{"v":1,"seq":48,"ts":"2026-12-19T20:44:26Z","type":"log.line","data":{"stage":"generate","message":"s3: narration (openai/tts-1, voice nova)"}}
+{"v":1,"seq":49,"ts":"2026-12-19T20:44:30Z","type":"log.line","data":{"stage":"generate","message":"s3: narration 4.03s (99 KB)"}}
+{"v":1,"seq":50,"ts":"2026-12-19T20:44:30Z","type":"shot.media","data":{"shot":"s3","kind":"audio","file":"shots/s3.mp3","bytes":101545}}
+{"v":1,"seq":51,"ts":"2026-12-19T20:44:31Z","type":"cost.update","data":{"spent_usd":0.080634,"balance_total":41.75365224,"limit_usd":0.25}}
+{"v":1,"seq":52,"ts":"2026-12-19T20:44:31Z","type":"shot.status","data":{"shot":"s3","status":"audio-ready"}}
+{"v":1,"seq":53,"ts":"2026-12-19T20:44:31Z","type":"phase.end","data":{"phase":"generate","seconds":110.32}}
+{"v":1,"seq":54,"ts":"2026-12-19T20:44:31Z","type":"phase.start","data":{"phase":"edit"}}
+{"v":1,"seq":55,"ts":"2026-12-19T20:44:31Z","type":"shot.status","data":{"shot":"s1","status":"composing"}}
+{"v":1,"seq":56,"ts":"2026-12-19T20:44:31Z","type":"shot.status","data":{"shot":"s2","status":"composing"}}
+{"v":1,"seq":57,"ts":"2026-12-19T20:44:31Z","type":"shot.status","data":{"shot":"s3","status":"composing"}}
+{"v":1,"seq":58,"ts":"2026-12-19T20:44:31Z","type":"log.line","data":{"stage":"compose","message":"s1: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 4.0s"}}
+{"v":1,"seq":59,"ts":"2026-12-19T20:44:33Z","type":"log.line","data":{"stage":"compose","message":"s2: ken-burns-out, caption band + title overlay (drawtext), fade, loudnorm, 4.0s"}}
+{"v":1,"seq":60,"ts":"2026-12-19T20:44:34Z","type":"log.line","data":{"stage":"compose","message":"s3: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 4.63s"}}
+{"v":1,"seq":61,"ts":"2026-12-19T20:44:36Z","type":"log.line","data":{"stage":"compose","message":"concat 3 shots (concat demuxer, stream copy) -> final.mp4"}}
+{"v":1,"seq":62,"ts":"2026-12-19T20:44:36Z","type":"shot.status","data":{"shot":"s1","status":"composed","render_seconds":4.0}}
+{"v":1,"seq":63,"ts":"2026-12-19T20:44:36Z","type":"shot.status","data":{"shot":"s2","status":"composed","render_seconds":4.0}}
+{"v":1,"seq":64,"ts":"2026-12-19T20:44:36Z","type":"shot.status","data":{"shot":"s3","status":"composed","render_seconds":4.63}}
+{"v":1,"seq":65,"ts":"2026-12-19T20:44:36Z","type":"render.file","data":{"file":"final.mp4","pass_no":1}}
+{"v":1,"seq":66,"ts":"2026-12-19T20:44:36Z","type":"phase.end","data":{"phase":"edit","seconds":5.24}}
+{"v":1,"seq":67,"ts":"2026-12-19T20:44:36Z","type":"phase.start","data":{"phase":"look"}}
+{"v":1,"seq":68,"ts":"2026-12-19T20:44:36Z","type":"review.start","data":{"round":1}}
+{"v":1,"seq":69,"ts":"2026-12-19T20:44:37Z","type":"review.frame","data":{"round":1,"shot":"s1","file":"frames/review_s1.jpg","at_s":2.0}}
+{"v":1,"seq":70,"ts":"2026-12-19T20:44:37Z","type":"review.frame","data":{"round":1,"shot":"s2","file":"frames/review_s2.jpg","at_s":6.0}}
+{"v":1,"seq":71,"ts":"2026-12-19T20:44:37Z","type":"review.frame","data":{"round":1,"shot":"s3","file":"frames/review_s3.jpg","at_s":10.31}}
+{"v":1,"seq":72,"ts":"2026-12-19T20:44:37Z","type":"review.contact","data":{"round":1,"file":"frames/contact-sheet.jpg"}}
+{"v":1,"seq":73,"ts":"2026-12-19T20:44:41Z","type":"log.line","data":{"stage":"review","message":"round 1: pass=True issues=0 summary='All three shots match the narrated paper-boat progression, maintain consistent photorealistic cinematic macro style, and the editor-added title/caption bands are present and unobstructive. No garbled text, blank frames, or continuity issues detected.'"}}
+{"v":1,"seq":74,"ts":"2026-12-19T20:44:41Z","type":"review.round","data":{"round":1,"pass":true,"issues":[],"summary":"All three shots match the narrated paper-boat progression, maintain consistent photorealistic cinematic macro style, and the editor-added title/caption bands are present and unobstructive. No garbled text, blank frames, or continuity issues detected."}}
+{"v":1,"seq":75,"ts":"2026-12-19T20:44:41Z","type":"cost.update","data":{"spent_usd":0.083083,"balance_total":41.75120368,"limit_usd":0.25}}
+{"v":1,"seq":76,"ts":"2026-12-19T20:44:41Z","type":"phase.end","data":{"phase":"look","seconds":4.84}}
+{"v":1,"seq":77,"ts":"2026-12-19T20:44:41Z","type":"log.line","data":{"stage":"review","message":"round 1: vision sign-off passed"}}
+{"v":1,"seq":78,"ts":"2026-12-19T20:44:41Z","type":"phase.start","data":{"phase":"deliver"}}
+{"v":1,"seq":79,"ts":"2026-12-19T20:44:41Z","type":"log.line","data":{"stage":"deliver","message":"ffprobe: 12.65s 1280x720 h264/30/1 audio={'codec': 'aac', 'sample_rate': '48000', 'channels': 1}"}}
+{"v":1,"seq":80,"ts":"2026-12-19T20:44:41Z","type":"deliver.file","data":{"file":"final.mp4","duration_s":12.65,"size_bytes":3567222,"video":{"codec":"h264","width":1280,"height":720,"fps":"30/1","pix_fmt":"yuvj420p"},"audio":{"codec":"aac","sample_rate":"48000","channels":1},"technical_pass":true}}
+{"v":1,"seq":81,"ts":"2026-12-19T20:44:41Z","type":"cost.update","data":{"spent_usd":0.083083,"balance_total":41.75120368,"limit_usd":0.25}}
+{"v":1,"seq":82,"ts":"2026-12-19T20:44:41Z","type":"log.line","data":{"stage":"deliver","message":"uploading final.mp4 (3483 KB) to media.pollinations.ai"}}
+{"v":1,"seq":83,"ts":"2026-12-19T20:44:42Z","type":"log.line","data":{"stage":"deliver","message":"media link: https://media.pollinations.ai/eabd7e0a-ef2a-42d3-b487-dfbe4119860b"}}
+{"v":1,"seq":84,"ts":"2026-12-19T20:44:42Z","type":"deliver.media","data":{"media_url":"https://media.pollinations.ai/eabd7e0a-ef2a-42d3-b487-dfbe4119860b"}}
+{"v":1,"seq":85,"ts":"2026-12-19T20:44:42Z","type":"phase.end","data":{"phase":"deliver","seconds":1.45}}
+{"v":1,"seq":86,"ts":"2026-12-19T20:44:42Z","type":"log.line","data":{"stage":"done","message":"final.mp4 12.65s cost=$0.083083 media=https://media.pollinations.ai/eabd7e0a-ef2a-42d3-b487-dfbe4119860b"}}
+{"v":1,"seq":87,"ts":"2026-12-19T20:44:42Z","type":"run.done","data":{"status":"done","outcome":"pass","title":"Dawn Crossing","duration_s":12.65,"cost_usd":0.083083,"media_url":"https://media.pollinations.ai/eabd7e0a-ef2a-42d3-b487-dfbe4119860b","review_pass":true,"rounds":1,"warnings":[],"video":{"codec":"h264","width":1280,"height":720,"fps":"30/1","pix_fmt":"yuvj420p"},"audio":{"codec":"aac","sample_rate":"48000","channels":1}}}

@@ -1,0 +1,28 @@
+{
+  "title": "Dawn Crossing",
+  "logline": "A tiny paper boat rides a rain puddle through the first light of dawn.",
+  "style": "Photorealistic cinematic macro photography, cool dawn blue and amber light, shallow depth of field, gentle film grain, natural rain.",
+  "shots": [
+    {
+      "id": "s1",
+      "narration": "At dawn, a paper boat waits at the puddle’s edge.",
+      "image_prompt": "A small folded paper boat rests at the edge of a rain puddle, raindrops dimpling the surface as pale dawn light glows nearby. Photorealistic cinematic macro photography, cool dawn blue and amber light, shallow depth of field, gentle film grain, natural rain. No text, no letters, no watermark.",
+      "caption": "A Quiet Beginning",
+      "seconds": 4.0
+    },
+    {
+      "id": "s2",
+      "narration": "A soft breeze sends it drifting across rippling water.",
+      "image_prompt": "The paper boat drifts across the puddle, nudged by a faint breeze; expanding raindrop rings rock its pointed bow. Photorealistic cinematic macro photography, cool dawn blue and amber light, shallow depth of field, gentle film grain, natural rain. No text, no letters, no watermark.",
+      "caption": "Across The Ripples",
+      "seconds": 4.0
+    },
+    {
+      "id": "s3",
+      "narration": "It reaches the far curb as morning spills gold across the water.",
+      "image_prompt": "The paper boat reaches the far curb of the puddle while a stripe of golden sunrise shimmers across the water behind it. Photorealistic cinematic macro photography, cool dawn blue and amber light, shallow depth of field, gentle film grain, natural rain. No text, no letters, no watermark.",
+      "caption": "Morning’s Golden Shore",
+      "seconds": 4.0
+    }
+  ]
+}

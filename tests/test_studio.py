@@ -6,9 +6,12 @@ import base64
 import hashlib
 import http.client
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -221,7 +224,7 @@ class StudioHttpTest(unittest.TestCase):
         self.assertNotIn(KEY, raw.decode())
         status, _, raw = self.request("GET", "/api/runs")
         runs = json.loads(raw)["runs"]
-        self.assertEqual(len([r for r in runs if r["example"]]), 2)
+        self.assertGreaterEqual(len([r for r in runs if r["example"]]), 2)
         text = raw.decode()
         self.assertNotIn("owner", text)
         self.assertNotIn(KEY, text)
@@ -296,6 +299,155 @@ class StudioHttpTest(unittest.TestCase):
         self.assertEqual(status, 404)
         status, _, _ = self.request("GET", "/api/view/doesnotexist/stream")
         self.assertEqual(status, 404)
+
+
+class StudioUpgradeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Path(self.tmp.name) / "store"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def wait_done(self, studio, run_id, timeout=20):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            run = studio.find_by_id(run_id)
+            if run.meta.get("status") in ("done", "failed", "stopped"):
+                return run
+            time.sleep(0.1)
+        self.fail(f"run {run_id} did not finish; status={studio.find_by_id(run_id).meta.get('status')}")
+
+    def test_fake_provider_run_edit_version_publish_and_quota(self):
+        repo = Path(self.tmp.name) / "repo"
+        (repo / "examples").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
+        with mock.patch.dict(os.environ, {"STUDIO_FAKE_SLEEP": "0.01"}):
+            studio = server.Studio(store=self.store, dev_login=True, dev_key=KEY, import_examples=False,
+                                   workers=1, fake_provider=True, repo_root=repo,
+                                   max_runs_per_day=4, retention_days=0, retention_max_runs=0)
+            sid = studio.create_dev_session()
+            run = studio.submit(sid, {"prompt": "A tiny stub film about a paper boat at dawn.", "shots": 2,
+                                      "title": "Paper Boat", "max_cost": 0.25, "max_repairs": 1})
+            done = self.wait_done(studio, run.id)
+            self.assertEqual(done.meta["status"], "done", done.meta.get("error"))
+            self.assertTrue(done.meta["review_pass"])
+            self.assertEqual(done.meta["version"], 1)
+            plan = json.loads((done.work / "plan.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(plan["shots"]), 2)
+
+            # Edit creates a second version and keeps the first intact.
+            child = studio.edit_run(done.id, sid, {
+                "title": "Paper Boat, Recut", "max_cost": 0.25,
+                "shots": [{"id": "s1", "caption": "New Dawn Caption", "narration": "New narration line.",
+                           "seconds": 3.0, "image_prompt": "A paper boat in golden dawn light, no text"}],
+            })
+            self.assertEqual(child.meta["version"], 2)
+            self.assertEqual(child.meta["parent_id"], done.id)
+            self.assertEqual(child.meta["root_id"], done.id)
+            child_done = self.wait_done(studio, child.id)
+            self.assertEqual(child_done.meta["status"], "done", child_done.meta.get("error"))
+            child_plan = json.loads((child_done.work / "plan.json").read_text(encoding="utf-8"))
+            self.assertEqual(child_plan["title"], "Paper Boat, Recut")
+            self.assertEqual(child_plan["shots"][0]["caption"], "New Dawn Caption")
+            self.assertEqual(child_plan["shots"][0]["seconds"], 3.0)
+            self.assertEqual(child_plan["shots"][1]["caption"], plan["shots"][1]["caption"])
+            # The old version is still there, unchanged, with its own viewer token.
+            self.assertEqual(done.meta["status"], "done")
+            self.assertEqual(done.meta["title"], "Paper Boat")
+            self.assertTrue((done.work / "final.mp4").exists())
+            self.assertNotEqual(done.view_token, child.view_token)
+            view = studio.view_meta(child_done)
+            self.assertEqual([v["version"] for v in view["versions"]], [1, 2])
+            self.assertNotIn(KEY, json.dumps(view))
+            events = server.read_events(child_done.events_path)
+            plan_event = next(e for e in events if e["type"] == "plan.ready")
+            self.assertEqual(plan_event["data"]["shots"][0]["caption"], "New Dawn Caption")
+            self.assertEqual(events[-1]["type"], "run.done")
+
+            # Publish copies the run into examples/, rebuilds the gallery and commits.
+            pub = studio.publish_run(child_done.id, sid)
+            self.assertTrue(pub["ok"])
+            self.assertTrue(pub["example_id"].startswith("run-01-"))
+            self.assertTrue(pub["committed"])
+            ex = repo / "examples" / pub["example_id"]
+            self.assertTrue((ex / "final.mp4").exists())
+            self.assertTrue((ex / "events.jsonl").exists())
+            self.assertTrue((repo / "web" / "data" / "runs" / "index.json").exists())
+            index = json.loads((repo / "web" / "data" / "runs" / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(index["runs"]), 1)
+            self.assertEqual(index["runs"][0]["token"], pub["token"])
+            raw = (ex / "events.jsonl").read_text(encoding="utf-8") + (ex / "meta.json").read_text(encoding="utf-8")
+            self.assertNotIn("sk_", raw)
+            self.assertNotIn(str(Path(self.tmp.name)), raw)
+            self.assertTrue(child_done.meta.get("example_id"))
+            again = studio.publish_run(child_done.id, sid)
+            self.assertTrue(again.get("already_published"))
+            # Another visitor cannot publish or edit it.
+            other = studio.create_dev_session()
+            with self.assertRaises(server.ApiError) as ctx:
+                studio.publish_run(child_done.id, other)
+            self.assertEqual(ctx.exception.status, 403)
+            with self.assertRaises(server.ApiError) as ctx:
+                studio.publish_run(done.id, other)
+            self.assertEqual(ctx.exception.status, 403)
+
+    def test_edit_validation_rejects_bad_values(self):
+        studio = server.Studio(store=self.store, dev_login=True, dev_key=KEY, import_examples=False, workers=0)
+        sid = studio.create_dev_session()
+        run = studio.submit(sid, {"prompt": "A tiny film about a paper boat at dawn.", "max_cost": 0.25})
+        run.meta["status"] = "done"
+        (run.work / "plan.json").write_text(json.dumps({"title": "X", "shots": [
+            {"id": "s1", "narration": "N", "caption": "C", "seconds": 4, "image_prompt": "A scene prompt"}]}),
+            encoding="utf-8")
+        for payload in ({"shots": [{"id": "s9", "caption": "x"}]},
+                        {"shots": [{"id": "s1", "seconds": 99}]},
+                        {"shots": [{"id": "s1", "image_prompt": "hi"}]},
+                        {"max_cost": 99}, {"shots": []}):
+            with self.assertRaises(server.ApiError):
+                studio.validate_edit(run, payload)
+
+    def test_quota_rate_limit_and_queue_restart(self):
+        studio = server.Studio(store=self.store, dev_login=True, dev_key=KEY, import_examples=False,
+                               workers=0, max_runs_per_day=1)
+        sid = studio.create_dev_session()
+        first = studio.submit(sid, {"prompt": "A tiny film about a paper boat at dawn."})
+        self.assertEqual(first.meta["status"], "queued")
+        studio.stop_run(first.id, sid)
+        with self.assertRaises(server.ApiError) as ctx:
+            studio.submit(sid, {"prompt": "A tiny film about a paper boat at dawn."})
+        self.assertEqual(ctx.exception.status, 429)
+        self.assertEqual(ctx.exception.code, "quota_runs")
+
+        for _ in range(2):
+            studio.check_rate("unitkey", 2, 60)
+        with self.assertRaises(server.ApiError) as ctx:
+            studio.check_rate("unitkey", 2, 60)
+        self.assertEqual(ctx.exception.code, "rate_limited")
+
+        # A queued job survives a studio restart and is put back on the queue.
+        store2 = Path(self.tmp.name) / "store2"
+        s1 = server.Studio(store=store2, dev_login=True, dev_key=KEY, import_examples=False, workers=0)
+        sid2 = s1.create_dev_session()
+        queued = s1.submit(sid2, {"prompt": "A tiny film about a paper boat at dawn."})
+        s2 = server.Studio(store=store2, dev_login=True, dev_key=KEY, import_examples=False, workers=0)
+        reloaded = s2.find_by_id(queued.id)
+        self.assertEqual(reloaded.meta["status"], "queued")
+        self.assertEqual(s2.queue.qsize(), 1)
+
+    def test_retention_prunes_old_unpublished_runs(self):
+        studio = server.Studio(store=self.store, dev_login=True, dev_key=KEY, import_examples=False,
+                               workers=0, retention_days=1, retention_max_runs=0)
+        sid = studio.create_dev_session()
+        run = studio.submit(sid, {"prompt": "A tiny film about a paper boat at dawn."})
+        studio.stop_run(run.id, sid)
+        run.meta["created_at"] = "2020-01-01T00:00:00Z"
+        studio._persist(run)
+        removed = studio.prune_runs()
+        self.assertEqual(removed, 1)
+        self.assertFalse(run.work.exists())
+        with self.assertRaises(server.ApiError):
+            studio.find_by_id(run.id)
 
 
 if __name__ == "__main__":

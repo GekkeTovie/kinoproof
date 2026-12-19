@@ -1,0 +1,28 @@
+2026-12-19T20:42:35Z [start] KinoProof run; prompt='A 12-second narrated clip about a paper boat crossing a rain puddle at dawn.'
+2026-12-19T20:42:35Z [plan] requesting a 3-shot cut plan from openai/gpt-6-luna
+2026-12-19T20:42:40Z [plan] title='Dawn Crossing' shots=['s1', 's2', 's3']
+2026-12-19T20:42:40Z [plan] s1: 4.0s caption='A Quiet Beginning' narration='At dawn, a paper boat waits at the puddle’s edge.'
+2026-12-19T20:42:40Z [plan] s2: 4.0s caption='Across The Ripples' narration='A soft breeze sends it drifting across rippling water.'
+2026-12-19T20:42:40Z [plan] s3: 4.0s caption='Morning’s Golden Shore' narration='It reaches the far curb as morning spills gold across the water.'
+2026-12-19T20:42:40Z [generate] s1: image (microsoft/mai-image-2.7, seed 42, attempt 1)
+2026-12-19T20:43:08Z [generate] s1: wrote s1.jpg (237 KB, image/jpeg)
+2026-12-19T20:43:08Z [generate] s1: narration (openai/tts-1, voice nova)
+2026-12-19T20:43:25Z [generate] s1: narration 2.69s (72 KB)
+2026-12-19T20:43:25Z [generate] s2: image (microsoft/mai-image-2.7, seed 55, attempt 1)
+2026-12-19T20:43:54Z [generate] s2: wrote s2.jpg (234 KB, image/jpeg)
+2026-12-19T20:43:55Z [generate] s2: narration (openai/tts-1, voice nova)
+2026-12-19T20:43:58Z [generate] s2: narration 3.34s (85 KB)
+2026-12-19T20:43:58Z [generate] s3: image (microsoft/mai-image-2.7, seed 68, attempt 1)
+2026-12-19T20:44:26Z [generate] s3: wrote s3.jpg (247 KB, image/jpeg)
+2026-12-19T20:44:26Z [generate] s3: narration (openai/tts-1, voice nova)
+2026-12-19T20:44:30Z [generate] s3: narration 4.03s (99 KB)
+2026-12-19T20:44:31Z [compose] s1: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 4.0s
+2026-12-19T20:44:33Z [compose] s2: ken-burns-out, caption band + title overlay (drawtext), fade, loudnorm, 4.0s
+2026-12-19T20:44:34Z [compose] s3: ken-burns-in, caption band + title overlay (drawtext), fade, loudnorm, 4.63s
+2026-12-19T20:44:36Z [compose] concat 3 shots (concat demuxer, stream copy) -> final.mp4
+2026-12-19T20:44:41Z [review] round 1: pass=True issues=0 summary='All three shots match the narrated paper-boat progression, maintain consistent photorealistic cinematic macro style, and the editor-added title/caption bands are present and unobstructive. No garbled text, blank frames, or continuity issues detected.'
+2026-12-19T20:44:41Z [review] round 1: vision sign-off passed
+2026-12-19T20:44:41Z [deliver] ffprobe: 12.65s 1280x720 h264/30/1 audio={'codec': 'aac', 'sample_rate': '48000', 'channels': 1}
+2026-12-19T20:44:41Z [deliver] uploading final.mp4 (3483 KB) to media.pollinations.ai
+2026-12-19T20:44:42Z [deliver] media link: https://media.pollinations.ai/eabd7e0a-ef2a-42d3-b487-dfbe4119860b
+2026-12-19T20:44:42Z [done] final.mp4 12.65s cost=$0.083083 media=https://media.pollinations.ai/eabd7e0a-ef2a-42d3-b487-dfbe4119860b

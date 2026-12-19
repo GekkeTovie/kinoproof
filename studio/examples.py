@@ -14,6 +14,45 @@ import re
 from pathlib import Path
 
 TERMINAL_EVENTS = {"run.done", "run.error", "run.stopped"}
+KEY_PATTERN = re.compile(r"sk_[A-Za-z0-9_-]{8,}")
+ABS_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:\\[^\s]+|/(?:home|Users|root|tmp)/[^\s]+)")
+
+
+def scrub_public(value):
+    """Remove keys and machine paths from a public value."""
+    if isinstance(value, str):
+        value = KEY_PATTERN.sub("[redacted]", value)
+        return ABS_PATH_PATTERN.sub("[path]", value)
+    if isinstance(value, list):
+        return [scrub_public(v) for v in value]
+    if isinstance(value, dict):
+        return {k: scrub_public(v) for k, v in value.items()}
+    return value
+
+
+def load_studio_events(folder: Path) -> list[dict] | None:
+    """Read a real events.jsonl from an example run; None when it is absent."""
+    path = Path(folder) / "events.jsonl"
+    if not path.exists():
+        return None
+    events = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    if not events:
+        return None
+    events.sort(key=lambda e: int(e.get("seq") or 0))
+    out = []
+    for seq, event in enumerate(events, 1):
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        out.append({"v": 1, "seq": seq, "ts": event.get("ts"), "type": event.get("type"),
+                    "data": scrub_public(data)})
+    return out
 
 
 def _iso(value: str | None) -> str | None:
@@ -252,7 +291,7 @@ def synthesize_events(folder: Path) -> dict:
 
 
 def build_static_runs(repo_root: Path, out_dir: Path, media_base_template: str) -> list[dict]:
-    """Write web/runs/index.json and <token>.json for each example run."""
+    """Write web/data/runs/index.json and <token>.json for each example run."""
     import secrets
 
     repo_root = Path(repo_root)
@@ -271,19 +310,41 @@ def build_static_runs(repo_root: Path, out_dir: Path, media_base_template: str) 
     for folder in sorted((repo_root / "examples").glob("run-*")):
         if not (folder / "plan.json").exists():
             continue
-        data = synthesize_events(folder)
-        meta = data["meta"]
-        token = existing_tokens.get(meta["id"]) or secrets.token_urlsafe(18)
+        public_meta = {}
+        try:
+            loaded = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                public_meta = loaded
+        except Exception:
+            pass
+        real_events = load_studio_events(folder)
+        if real_events:
+            data = {"meta": {}, "events": real_events}
+        else:
+            data = synthesize_events(folder)
+        meta = dict(data["meta"])
+        for key in ("title", "prompt", "status", "outcome", "duration_s", "cost_usd", "created_at",
+                    "ended_at", "media_url", "review_pass", "warnings", "options", "version",
+                    "parent_id", "root_id", "published_at"):
+            if key in public_meta and public_meta[key] is not None:
+                meta[key] = public_meta[key]
+        meta["id"] = folder.name
+        meta["example"] = True
+        token = existing_tokens.get(meta["id"]) or public_meta.get("view_token") or secrets.token_urlsafe(18)
         meta["token"] = token
         meta["media_base"] = media_base_template.format(id=meta["id"])
-        (out_dir / f"{token}.json").write_text(json.dumps({"meta": meta, "events": data["events"]}, ensure_ascii=False),
-                                              encoding="utf-8")
+        meta = scrub_public(meta)
+        payload = scrub_public({"meta": meta, "events": data["events"]})
+        (out_dir / f"{token}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         rows.append({
-            "id": meta["id"], "token": token, "title": meta["title"], "prompt": meta["prompt"],
-            "status": meta["status"], "outcome": meta["outcome"], "duration_s": meta["duration_s"],
-            "cost_usd": meta["cost_usd"], "created_at": meta["created_at"], "review_pass": meta["review_pass"],
-            "warnings": meta["warnings"], "media_base": meta["media_base"],
+            "id": meta["id"], "token": token, "title": meta.get("title"), "prompt": meta.get("prompt"),
+            "status": meta.get("status", "done"), "outcome": meta.get("outcome"),
+            "duration_s": meta.get("duration_s"), "cost_usd": meta.get("cost_usd"),
+            "created_at": meta.get("created_at"), "review_pass": meta.get("review_pass"),
+            "warnings": meta.get("warnings") or [], "media_base": meta["media_base"],
+            "version": meta.get("version") or 1,
             "thumb": meta["media_base"] + "shots/s1.jpg", "view_url": f"/v/{token}",
         })
+    rows.sort(key=lambda r: (r.get("created_at") or "", r.get("id") or ""), reverse=True)
     index_path.write_text(json.dumps({"runs": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
     return rows

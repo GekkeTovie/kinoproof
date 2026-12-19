@@ -1,20 +1,21 @@
 {
   "runs": [
     {
-      "id": "run-01-lighthouse",
-      "token": "J3vdK-lg5mkZXNzNw_elcr66",
-      "title": "The Lighthouse",
-      "prompt": "A 15-second narrated mini-documentary that explains how a lighthouse guides ships through fog at night.",
+      "id": "run-03-dawn-crossing",
+      "token": "WERB0r4EJobWlbFJVctS0PSjNx-DOu8w",
+      "title": "Dawn Crossing",
+      "prompt": "A 12-second narrated clip about a paper boat crossing a rain puddle at dawn.",
       "status": "done",
       "outcome": "pass",
-      "duration_s": 23.0,
-      "cost_usd": 0.06055,
-      "created_at": "2026-12-19T12:52:48Z",
+      "duration_s": 12.65,
+      "cost_usd": 0.083083,
+      "created_at": "2026-12-19T20:42:34Z",
       "review_pass": true,
       "warnings": [],
-      "media_base": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-01-lighthouse/",
-      "thumb": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-01-lighthouse/shots/s1.jpg",
-      "view_url": "/v/J3vdK-lg5mkZXNzNw_elcr66"
+      "media_base": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-03-dawn-crossing/",
+      "version": 1,
+      "thumb": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-03-dawn-crossing/shots/s1.jpg",
+      "view_url": "/v/WERB0r4EJobWlbFJVctS0PSjNx-DOu8w"
     },
     {
       "id": "run-02-sunset",
@@ -29,8 +30,26 @@
       "review_pass": true,
       "warnings": [],
       "media_base": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-02-sunset/",
+      "version": 1,
       "thumb": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-02-sunset/shots/s1.jpg",
       "view_url": "/v/a_AaKnuFuvpXmS1-l0fIeZc0"
+    },
+    {
+      "id": "run-01-lighthouse",
+      "token": "J3vdK-lg5mkZXNzNw_elcr66",
+      "title": "The Lighthouse",
+      "prompt": "A 15-second narrated mini-documentary that explains how a lighthouse guides ships through fog at night.",
+      "status": "done",
+      "outcome": "pass",
+      "duration_s": 23.0,
+      "cost_usd": 0.06055,
+      "created_at": "2026-12-19T12:52:48Z",
+      "review_pass": true,
+      "warnings": [],
+      "media_base": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-01-lighthouse/",
+      "version": 1,
+      "thumb": "https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-01-lighthouse/shots/s1.jpg",
+      "view_url": "/v/J3vdK-lg5mkZXNzNw_elcr66"
     }
   ]
 }

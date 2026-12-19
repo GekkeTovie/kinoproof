@@ -23,7 +23,7 @@
   const app = {
     mode: 'loading',
     config: null,
-    session: { authenticated: false, user: null, balance: null },
+    session: { authenticated: false, user: null, balance: null, quota: null },
     route: { name: 'studio', token: null },
     form: { prompt: '', title: '', shots: 3, voice: 'nova', seed: 42, max_repairs: 2, max_cost: '0.25' },
     formError: null,
@@ -46,6 +46,14 @@
     runsRows: null,
     pollTimer: null,
     lightbox: false,
+    editing: false,
+    editingPlan: null,
+    editBusy: false,
+    editError: null,
+    publishBusy: false,
+    publishNotice: null,
+    publishError: null,
+    versions: null,
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -302,9 +310,11 @@
       if (app.session.authenticated) {
         const u = app.session.user || {};
         const bal = app.session.balance;
+        const quota = app.session.quota;
         account = '<div class="account">' + (u.picture ? '<img class="account__avatar" src="' + esc(u.picture) + '" alt="">' : '') +
           '<span class="account__name">' + esc(u.name || 'Signed in') + '</span>' +
           (bal ? '<span class="account__balance">' + fmtBalance(bal.total) + ' balance</span>' : '') +
+          (quota && quota.max_runs ? '<span class="account__balance">' + Math.max(0, quota.max_runs - quota.used_runs) + ' runs left today</span>' : '') +
           '<button class="btn btn--ghost btn--small" type="button" data-action="logout">Sign out</button></div>';
       } else if (name === 'studio') {
         account = '<div class="account"><a class="btn btn--primary btn--small" href="/api/auth/login">Sign in with Pollinations</a></div>';
@@ -325,6 +335,8 @@
     app.meta = null; app.view = null; app.source = null; app.live = false; app.freshSeq = 0;
     app.replaying = false; app.replayEvents = []; app.replayIndex = 0; app.events = [];
     app.run = null; app.stopping = false; app.stopError = null; app.submitting = false;
+    app.editing = false; app.editingPlan = null; app.editBusy = false; app.editError = null;
+    app.publishBusy = false; app.publishNotice = null; app.publishError = null; app.versions = null;
   }
   function clearTimers() { app.timers.forEach((t) => clearTimeout(t)); app.timers = []; }
   function clearPoll() { if (app.pollTimer) { clearInterval(app.pollTimer); app.pollTimer = null; } }
@@ -415,6 +427,7 @@
     parts.push(phaseBarHtml(v));
     parts.push(statusNoticeHtml(v));
     if (v.status === 'done' && v.finalUrl) parts.push(finalHtml(v));
+    if (app.editing && app.run && isTerminal(v.status)) parts.push(editPanelHtml(v));
     parts.push(storyboardHtml(v));
     parts.push(workbenchHtml(v));
     return parts.join('');
@@ -454,6 +467,12 @@
     if (v.shots.length) chips.push('<span class="chip chip--idle">' + v.shots.length + ' shots</span>');
     if (v.options.voice) chips.push('<span class="chip chip--idle">Voice ' + esc(v.options.voice) + '</span>');
     if (v.cost.limit != null) chips.push('<span class="chip chip--idle">Limit ' + fmtCost(v.cost.limit) + '</span>');
+    if ((meta.version || 1) > 1) chips.push('<span class="chip chip--idle">Version ' + esc(meta.version) + '</span>');
+    const versionLinks = (app.versions && app.versions.length > 1)
+      ? '<nav class="version-links" aria-label="Versions">' + app.versions.map((vr) =>
+          '<a class="version-link" href="' + esc(vr.view_url) + '" data-link' + (Number(vr.version) === Number(meta.version || 1) ? ' aria-current="true"' : '') + '>' +
+          'Version ' + esc(vr.version) + (vr.status && isTerminal(vr.status) ? '' : ' · ' + esc(vr.status || '')) + '</a>').join('') + '</nav>'
+      : '';
     const actions = [];
     if (app.mode === 'runner' && app.run) {
       if (v.status === 'queued' || v.status === 'running') {
@@ -471,7 +490,7 @@
     return '<header class="run-head"><div class="run-head__main">' +
       '<h1 class="run-head__title">' + esc(title) + '</h1>' +
       (v.prompt ? '<p class="run-head__prompt">' + esc(v.prompt) + '</p>' : '') +
-      '<div class="run-head__meta">' + chips.join('') + '</div>' + stopErr + '</div>' +
+      '<div class="run-head__meta">' + chips.join('') + '</div>' + versionLinks + stopErr + '</div>' +
       (actions.length ? '<div class="run-head__actions">' + actions.join('') + '</div>' : '') +
       '</header>';
   }
@@ -668,14 +687,112 @@
     specs.push('<dt>Vision review</dt><dd>' + (f.review_pass ? 'Passed' : 'Delivered with warnings') + (f.rounds ? ' in ' + f.rounds + (f.rounds === 1 ? ' round' : ' rounds') : '') + '</dd>');
     if (f.media_url) specs.push('<dt>Media link</dt><dd><a href="' + esc(f.media_url) + '" rel="noopener" target="_blank">' + esc(f.media_url) + '</a></dd>');
     const actions = [];
-    if (app.source === 'director' && app.run) actions.push('<button class="btn btn--primary" type="button" data-action="run-again">Run again</button>');
+    const director = app.source === 'director' && app.run;
+    if (director && f.review_pass && !v.meta.published) actions.push('<button class="btn btn--primary" type="button" data-action="publish-run"' + (app.publishBusy ? ' disabled' : '') + '>' + (app.publishBusy ? 'Publishing…' : 'Publish to gallery') + '</button>');
+    if (director) actions.push('<button class="btn" type="button" data-action="edit-run"' + (app.editing ? ' disabled' : '') + '>Edit and re-render</button>');
+    if (director) actions.push('<button class="btn" type="button" data-action="run-again">Run again</button>');
     actions.push('<button class="btn" type="button" data-action="copy-link" data-url="' + esc(app.run ? app.run.viewUrl : location.pathname) + '">Copy viewer link</button>');
     if (f.media_url) actions.push('<button class="btn btn--ghost" type="button" data-action="copy-text" data-url="' + esc(f.media_url) + '">Copy media link</button>');
-    if (app.source === 'director' && app.run) actions.push('<a class="btn btn--ghost" href="' + esc(app.run.viewUrl) + '" data-link>Open viewer</a>');
+    if (director) actions.push('<a class="btn btn--ghost" href="' + esc(app.run.viewUrl) + '" data-link>Open viewer</a>');
+    if (director && v.meta.published) actions.push('<a class="btn btn--ghost" href="/runs" data-link>In the gallery</a>');
     const warnNote = f.review_pass ? '' : '<p class="panel__note">The vision reviewer did not pass every check. The warnings are listed in full.</p>';
+    const pubNotice = app.publishNotice ? '<p class="form__notice form__notice--info" role="status">' + esc(app.publishNotice) + '</p>' : '';
+    const pubError = app.publishError ? '<p class="form__notice form__notice--error" role="alert">' + esc(app.publishError) + '</p>' : '';
     return '<section class="panel final" aria-labelledby="final-title"><div class="panel__head"><h2 id="final-title">Final cut</h2><span class="panel__note">' + esc(title) + '</span></div>' +
       '<div class="final__video-wrap"><video class="final__video" controls playsinline preload="metadata"' + poster + ' src="' + esc(v.finalUrl) + '"></video></div>' + warnNote + warn +
-      '<div class="final__grid"><dl class="specs">' + specs.join('') + '</dl><div class="final__actions">' + actions.join('') + '</div></div></section>';
+      '<div class="final__grid"><dl class="specs">' + specs.join('') + '</dl><div class="final__actions">' + actions.join('') + pubNotice + pubError + '</div></div></section>';
+  }
+
+  function editPanelHtml(v) {
+    const idMap = {};
+    ((app.editingPlan && app.editingPlan.shots) || []).forEach((s) => { idMap[s.id] = s; });
+    const costOpts = ['0.05', '0.10', '0.15', '0.25', '0.35', '0.50'].map((c) =>
+      '<option value="' + c + '"' + (Number(v.cost.limit || 0.25) === Number(c) ? ' selected' : '') + '>$' + c + '</option>').join('');
+    const error = app.editError ? '<p class="form__notice form__notice--error" role="alert">' + esc(app.editError) + '</p>' : '';
+    const shots = v.shots.map((s, i) => {
+      const planShot = idMap[s.id] || {};
+      const seconds = s.planned_seconds != null ? s.planned_seconds : (s.render_seconds != null ? s.render_seconds : 4);
+      return '<fieldset class="edit-shot"><legend>Shot ' + (i + 1) + ' · ' + esc(s.id) + '</legend>' +
+        '<div class="field-row"><div class="field"><label for="ed-cap-' + esc(s.id) + '">Caption</label>' +
+        '<input class="input" id="ed-cap-' + esc(s.id) + '" name="cap-' + esc(s.id) + '" maxlength="80" value="' + esc(s.caption || '') + '"></div>' +
+        '<div class="field"><label for="ed-sec-' + esc(s.id) + '">Seconds</label>' +
+        '<input class="input" id="ed-sec-' + esc(s.id) + '" name="sec-' + esc(s.id) + '" type="number" min="1" max="10" step="0.5" value="' + esc(seconds) + '"></div></div>' +
+        '<div class="field"><label for="ed-nar-' + esc(s.id) + '">Narration</label>' +
+        '<textarea class="textarea textarea--short" id="ed-nar-' + esc(s.id) + '" name="nar-' + esc(s.id) + '" maxlength="300" rows="2">' + esc(s.narration || '') + '</textarea></div>' +
+        '<div class="field"><label for="ed-prm-' + esc(s.id) + '">Image prompt</label>' +
+        '<textarea class="textarea textarea--short" id="ed-prm-' + esc(s.id) + '" name="prm-' + esc(s.id) + '" maxlength="1000" rows="3">' + esc(planShot.image_prompt || '') + '</textarea></div>' +
+        '</fieldset>';
+    }).join('');
+    return '<section class="panel edit-panel" aria-labelledby="edit-title"><div class="panel__head"><h2 id="edit-title">Edit cut sheet</h2>' +
+      '<span class="panel__note">Renders a new version. Version ' + esc(v.meta.version || 1) + ' stays as it is.</span></div>' +
+      '<p class="panel__note">Change the title, captions, narration, shot length or image prompt. The new version keeps its own cost limit and the review runs again.</p>' + error +
+      '<form class="form" id="edit-form" novalidate>' +
+      '<div class="field-row"><div class="field"><label for="ed-title">Title</label>' +
+      '<input class="input" id="ed-title" name="title" maxlength="80" value="' + esc(v.title || v.meta.title || '') + '"></div>' +
+      '<div class="field"><label for="ed-cost">Cost limit (USD)</label><select class="select" id="ed-cost" name="max_cost">' + costOpts + '</select></div></div>' +
+      '<div class="edit-grid">' + shots + '</div>' +
+      '<div class="btn-row"><button class="btn btn--primary" type="submit"' + (app.editBusy ? ' disabled' : '') + '>' + (app.editBusy ? 'Queueing new version…' : 'Render new version') + '</button>' +
+      '<button class="btn btn--ghost" type="button" data-action="cancel-edit">Cancel</button></div></form></section>';
+  }
+
+  async function openEditPanel() {
+    if (!app.run || app.editBusy) return;
+    app.editError = null; app.publishNotice = null; app.publishError = null;
+    try {
+      const data = await api('/api/runs/' + encodeURIComponent(app.run.id) + '/plan');
+      app.editingPlan = data.plan || null; app.editing = true;
+      renderStageOnly();
+      const form = $('#edit-form'); if (form && form.scrollIntoView) form.scrollIntoView({ block: 'nearest' });
+      announce('Edit cut sheet opened.');
+    } catch (err) {
+      app.editError = err.message || 'The cut plan could not be loaded.';
+      renderStageOnly();
+    }
+  }
+
+  async function submitEdit(e) {
+    e.preventDefault();
+    if (!app.run || !app.view || app.editBusy) return;
+    const form = e.target;
+    const fd = new FormData(form);
+    const payload = {
+      title: String(fd.get('title') || '').trim(), max_cost: Number(fd.get('max_cost') || app.view.cost.limit || 0.25),
+      shots: app.view.shots.map((s) => ({
+        id: s.id, caption: String(fd.get('cap-' + s.id) ?? ''), narration: String(fd.get('nar-' + s.id) ?? ''),
+        seconds: Number(fd.get('sec-' + s.id) || 4), image_prompt: String(fd.get('prm-' + s.id) ?? ''),
+      })),
+    };
+    app.editBusy = true; app.editError = null; renderStageOnly();
+    try {
+      const data = await api('/api/runs/' + encodeURIComponent(app.run.id) + '/edit', { method: 'POST', body: payload });
+      app.editBusy = false; app.editing = false; app.editingPlan = null;
+      startDirectorRun(data.run, 'New version queued for render.');
+    } catch (err) {
+      app.editBusy = false;
+      if (err.status === 401) await refreshSession();
+      app.editError = err.message || 'The new version could not be queued.';
+      renderTopbar(); renderStageOnly();
+    }
+  }
+
+  async function publishCurrentRun() {
+    if (!app.run || app.publishBusy) return;
+    app.publishBusy = true; app.publishError = null; app.publishNotice = null; renderStageOnly();
+    try {
+      const data = await api('/api/runs/' + encodeURIComponent(app.run.id) + '/publish', { method: 'POST', body: '{}' });
+      app.publishBusy = false;
+      if (app.view && app.view.meta) {
+        app.view.meta.published = true; app.view.meta.example_id = data.example_id;
+        app.view.meta.published_url = data.view_url;
+      }
+      app.publishNotice = data.pushed ? 'Published to the gallery and pushed for deploy.' : (data.message || 'Published to the gallery.');
+      renderStageOnly(); announce('Published to the gallery.');
+    } catch (err) {
+      app.publishBusy = false;
+      if (err.status === 401) await refreshSession();
+      app.publishError = err.message || 'Publishing failed.';
+      renderTopbar(); renderStageOnly();
+    }
   }
 
   function stageAfterRender() {
@@ -721,9 +838,9 @@
   async function refreshSession() {
     try {
       const data = await api('/api/auth/session');
-      app.session = { authenticated: !!data.authenticated, user: data.user || null, balance: data.balance || null };
+      app.session = { authenticated: !!data.authenticated, user: data.user || null, balance: data.balance || null, quota: data.quota || null };
     } catch (e) {
-      app.session = { authenticated: false, user: null, balance: null };
+      app.session = { authenticated: false, user: null, balance: null, quota: null };
     }
   }
 
@@ -760,10 +877,18 @@
     app.view.status = 'queued'; app.view.outcome = null; app.view.error = null;
     app.source = 'director'; app.live = true; app.freshSeq = 0; app.events = [];
     app.replaying = false; app.submitting = false; app.stopping = false; app.stopError = null; app.formError = null;
+    app.editing = false; app.editingPlan = null; app.editBusy = false; app.editError = null;
+    app.publishBusy = false; app.publishNotice = null; app.publishError = null; app.versions = runRow.versions || null;
     app.run = { id: runRow.id, viewUrl: runRow.view_url, token: runRow.token };
     try { sessionStorage.setItem('kp_last_run', runRow.id); } catch (e) { /* ignore */ }
     renderTopbar(); renderStudioRoute();
     connectSSE('/api/runs/' + encodeURIComponent(runRow.id) + '/stream', 'director');
+    api('/api/runs/' + encodeURIComponent(runRow.id)).then((full) => {
+      if (app.run && app.run.id === runRow.id && full && Array.isArray(full.versions)) {
+        app.versions = full.versions;
+        if (app.view) renderStageOnly();
+      }
+    }).catch(() => { /* optional */ });
     announce(notice !== undefined ? notice : 'Run queued.');
   }
 
@@ -826,6 +951,7 @@
         if (!isTerminal(meta.status)) {
           cleanupRun();
           app.meta = meta; app.view = createView(meta); app.source = 'viewer'; app.live = true; app.freshSeq = 0; app.events = [];
+          app.versions = meta.versions || null;
           renderTopbar();
           $('#main').innerHTML = '<div class="shell"><section id="stage" class="stage" aria-label="Live viewer">' + stageHtml() + '</section></div>' + footHtml();
           stageAfterRender();
@@ -835,6 +961,7 @@
         const data = await api('/api/view/' + encodeURIComponent(token) + '/events');
         cleanupRun();
         app.meta = meta; app.view = createView(meta); app.source = 'viewer'; app.live = false; app.freshSeq = 0;
+        app.versions = meta.versions || null;
         const events = Array.isArray(data.events) ? data.events : [];
         app.events = events.slice();
         events.forEach((ev) => applyEvent(app.view, ev));
@@ -930,6 +1057,8 @@
       (row.prompt ? '<p class="run-card__prompt">' + esc(row.prompt) + '</p>' : '') +
       '<div class="run-card__meta"><span class="chip chip--' + oi.tone + '">' + (oi.tone === 'work' ? '<span class="chip__pulse" aria-hidden="true"></span>' : '') + esc(oi.label) + '</span>' +
       (row.example ? '<span class="chip chip--idle">Example run</span>' : '') +
+      (row.version && row.version > 1 ? '<span class="chip chip--idle">Version ' + esc(row.version) + '</span>' : '') +
+      (row.published && !row.example ? '<span class="chip chip--pass">In the gallery</span>' : '') +
       (row.options && row.options.shots ? '<span class="chip chip--idle">' + esc(row.options.shots) + ' shots</span>' : '') +
       '</div><div class="run-card__foot"><div class="run-card__facts">' + facts.join('') + '</div></div>' +
       '<div class="btn-row">' + actions.join('') + '</div></div></article>';
@@ -1061,7 +1190,7 @@
       e.preventDefault();
       (async () => {
         try { await api('/api/auth/logout', { method: 'POST', body: '{}' }); } catch (err) { /* ignore */ }
-        app.session = { authenticated: false, user: null, balance: null };
+        app.session = { authenticated: false, user: null, balance: null, quota: null };
         try { sessionStorage.removeItem('kp_last_run'); } catch (e) { /* ignore */ }
         cleanupRun(); app.formError = null; app.authNotice = null;
         renderTopbar(); renderStudioRoute();
@@ -1084,12 +1213,16 @@
       const ta = $('#f-prompt'); if (ta) ta.focus();
       return;
     }
+    if (action === 'edit-run') { e.preventDefault(); openEditPanel(); return; }
+    if (action === 'cancel-edit') { e.preventDefault(); app.editing = false; app.editError = null; renderStageOnly(); return; }
+    if (action === 'publish-run') { e.preventDefault(); publishCurrentRun(); return; }
     if (action === 'replay') { e.preventDefault(); startReplay(app.events); return; }
     if (action === 'skip-replay') { e.preventDefault(); skipReplay(); return; }
   }
 
   function onSubmit(e) {
     if (e.target && e.target.id === 'run-form') { e.preventDefault(); submitRun(); }
+    else if (e.target && e.target.id === 'edit-form') { submitEdit(e); }
   }
   function onInput(e) {
     if (e.target && e.target.id === 'f-prompt') {

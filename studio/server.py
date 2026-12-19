@@ -44,8 +44,10 @@ from pathlib import Path
 
 try:
     from .examples import TERMINAL_EVENTS, synthesize_events
+    from .publish import publish_run as publish_example
 except ImportError:  # run as a script: python studio/server.py
     from examples import TERMINAL_EVENTS, synthesize_events
+    from publish import publish_run as publish_example
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = ROOT / "web"
@@ -191,36 +193,60 @@ class Studio:
     def __init__(self, store: Path | None = None, *, public_url: str | None = None,
                  app_key: str | None = None, dev_login: bool = False, dev_key: str | None = None,
                  import_examples: bool = True, examples_dir: Path | None = None,
-                 pipeline: Path | None = None, max_queue: int = 8, workers: int = 1):
+                 pipeline: Path | None = None, max_queue: int = 8, workers: int = 1,
+                 fake_provider: bool = False, max_runs_per_day: int = 6, daily_cost_budget: float = 1.00,
+                 retention_days: int = 14, retention_max_runs: int = 100,
+                 rate_limit_per_min: int = 240, submit_per_hour: int = 6, login_per_min: int = 20,
+                 repo_root: Path | None = None, github_token: str | None = None, deploy_hook: str | None = None):
         self.store = Path(store or (ROOT / "studio_runs")).resolve()
         self.store.mkdir(parents=True, exist_ok=True)
         self.examples_dir = Path(examples_dir or EXAMPLES_DIR)
         self.pipeline = Path(pipeline or PIPELINE)
+        self.fake_pipeline = ROOT / "studio" / "fake_pipeline.py"
+        self.fake_provider = bool(fake_provider)
         self.public_url = public_url.rstrip("/") if public_url else None
         self.app_key = app_key if app_key and app_key.startswith("pk_") else None
         self.dev_login = bool(dev_login and dev_key)
         self.dev_key = dev_key
         self.max_queue = max_queue
         self.limits = dict(DEFAULT_LIMITS)
+        self.max_runs_per_day = max(0, int(max_runs_per_day))
+        self.daily_cost_budget = max(0.0, float(daily_cost_budget))
+        self.retention_days = max(0, int(retention_days))
+        self.retention_max_runs = max(0, int(retention_max_runs))
+        self.rate_limit_per_min = max(1, int(rate_limit_per_min))
+        self.submit_per_hour = max(1, int(submit_per_hour))
+        self.login_per_min = max(1, int(login_per_min))
+        self.repo_root = Path(repo_root) if repo_root else ROOT
+        self.github_token = (github_token or "").strip() or None
+        self.deploy_hook = (deploy_hook or "").strip() or None
+        self.quota_path = self.store / "quota.json"
+        self.rate_buckets: dict[str, list[float]] = {}
+        self.quota_lock = threading.RLock()
         self.runs: dict[str, Run] = {}
         self.by_token: dict[str, Run] = {}
         self.sessions: dict[str, Session] = {}
         self.login_states: dict[str, dict] = {}
         self.lock = threading.RLock()
         self.queue: queue.Queue[str] = queue.Queue()
-        self._load_runs()
+        queued = self._load_runs()
         if import_examples:
             self._import_examples()
         self.workers = [threading.Thread(target=self._worker, name=f"kinoproof-worker-{i}", daemon=True)
                         for i in range(max(0, workers))]
         for thread in self.workers:
             thread.start()
+        # A queued job survives a restart: put it back on the queue in creation order.
+        for run in sorted(queued, key=lambda r: (r.meta.get("created_at") or "", r.id)):
+            self.queue.put(run.id)
+        self.prune_runs()
 
     # ---------- persistence ----------
     def _persist(self, run: Run) -> None:
         (run.work / "meta.json").write_text(json.dumps(run.meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    def _load_runs(self) -> None:
+    def _load_runs(self) -> list[Run]:
+        queued: list[Run] = []
         for meta_path in sorted(self.store.glob("run-*/meta.json")):
             meta = read_json(meta_path)
             if not isinstance(meta, dict) or not meta.get("id") or not meta.get("view_token"):
@@ -229,7 +255,7 @@ class Studio:
             run = Run(id=meta["id"], view_token=meta["view_token"], owner=meta.get("owner"),
                       meta=meta, work=work, media_dir=work)
             run.seq = len(read_events(run.events_path))
-            if meta.get("status") in ("queued", "running"):
+            if meta.get("status") == "running":
                 meta["status"] = "failed"
                 meta["outcome"] = "failed"
                 meta["ended_at"] = now_iso()
@@ -239,8 +265,11 @@ class Studio:
                     self._append_event_locked(run, "run.error", {"status": "failed", "error": "stopped",
                                                                 "message": meta["error"]})
                 self._persist(run)
+            elif meta.get("status") == "queued":
+                queued.append(run)
             self.runs[run.id] = run
             self.by_token[run.view_token] = run
+        return queued
 
     def _import_examples(self) -> None:
         state_path = self.store / "imported.json"
@@ -286,12 +315,26 @@ class Studio:
             "review_pass": m.get("review_pass"), "warnings": m.get("warnings") or [],
             "options": m.get("options") or {}, "media_base": m.get("media_base"),
             "example": bool(m.get("example")), "error": m.get("error"),
+            "version": int(m.get("version") or 1), "parent_id": m.get("parent_id"),
+            "root_id": m.get("root_id") or run.id,
+            "published": bool(m.get("example_id")), "example_id": m.get("example_id"),
+            "published_url": m.get("published_url"),
         }
 
     def view_meta(self, run: Run) -> dict:
         row = self.list_row(run)
         row["media_url"] = run.meta.get("media_url")
         row["media_base"] = run.meta.get("media_base") or f"/media/{run.id}/"
+        root = run.meta.get("root_id") or run.id
+        if not run.example:
+            with self.lock:
+                siblings = [r for r in self.runs.values()
+                            if not r.example and (r.meta.get("root_id") or r.id) == root]
+            siblings.sort(key=lambda r: int(r.meta.get("version") or 1))
+            row["versions"] = [{"id": r.id, "token": r.view_token,
+                                "version": int(r.meta.get("version") or 1), "status": r.meta.get("status"),
+                                "title": r.meta.get("title"), "view_url": f"/v/{r.view_token}"}
+                               for r in siblings]
         return row
 
     def list_runs(self) -> list[dict]:
@@ -422,7 +465,109 @@ class Studio:
     def session_info(self, session: Session) -> dict:
         return {"authenticated": True, "user": session.user,
                 "balance": self.get_balance(session.api_key),
+                "quota": self.quota_for(session),
                 "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(session.expires_at))}
+
+    # ---------- quota, rate limit, retention ----------
+    def _ukey(self, session: Session) -> str:
+        return hashlib.sha256(session.api_key.encode("utf-8")).hexdigest()[:16]
+
+    def _read_quota(self) -> dict:
+        data = read_json(self.quota_path, {}) or {}
+        return data if isinstance(data, dict) else {}
+
+    def _write_quota(self, data: dict) -> None:
+        tmp = self.quota_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(self.quota_path)
+
+    def _today_quota(self, ukey: str) -> dict:
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        data = self._read_quota()
+        bucket = data.get(today) if isinstance(data.get(today), dict) else {}
+        entry = bucket.get(ukey) if isinstance(bucket.get(ukey), dict) else {}
+        return {"date": today, "runs": int(entry.get("runs") or 0), "cost_usd": float(entry.get("cost_usd") or 0.0)}
+
+    def quota_for(self, session: Session) -> dict:
+        with self.quota_lock:
+            used = self._today_quota(self._ukey(session))
+        return {"date": used["date"], "used_runs": used["runs"], "max_runs": self.max_runs_per_day,
+                "used_cost_usd": round(used["cost_usd"], 4), "max_cost_usd": self.daily_cost_budget}
+
+    def _check_quota(self, session: Session) -> None:
+        with self.quota_lock:
+            used = self._today_quota(self._ukey(session))
+        if self.max_runs_per_day > 0 and used["runs"] >= self.max_runs_per_day:
+            raise ApiError(429, "quota_runs",
+                           f"Daily limit reached: {self.max_runs_per_day} runs per visitor. Try again tomorrow (UTC).")
+        if self.daily_cost_budget > 0 and used["cost_usd"] >= self.daily_cost_budget:
+            raise ApiError(429, "quota_cost",
+                           "Daily cost budget reached for this account. Try again tomorrow (UTC).")
+
+    def _count_run(self, session: Session) -> None:
+        ukey = self._ukey(session)
+        with self.quota_lock:
+            today = time.strftime("%Y-%m-%d", time.gmtime())
+            data = self._read_quota()
+            data = {k: v for k, v in data.items() if k == today}
+            bucket = data.setdefault(today, {})
+            entry = bucket.setdefault(ukey, {"runs": 0, "cost_usd": 0.0})
+            entry["runs"] = int(entry.get("runs") or 0) + 1
+            self._write_quota(data)
+
+    def _add_cost(self, ukey: str, cost_usd: float) -> None:
+        if not ukey:
+            return
+        with self.quota_lock:
+            today = time.strftime("%Y-%m-%d", time.gmtime())
+            data = self._read_quota()
+            data = {k: v for k, v in data.items() if k == today}
+            bucket = data.setdefault(today, {})
+            entry = bucket.setdefault(ukey, {"runs": 0, "cost_usd": 0.0})
+            entry["cost_usd"] = round(float(entry.get("cost_usd") or 0.0) + max(0.0, float(cost_usd or 0.0)), 6)
+            self._write_quota(data)
+
+    def check_rate(self, key: str, limit: int, window_s: float) -> None:
+        now = time.time()
+        with self.lock:
+            arr = [t for t in self.rate_buckets.get(key, []) if now - t < window_s]
+            if len(arr) >= limit:
+                self.rate_buckets[key] = arr
+                raise ApiError(429, "rate_limited", "Too many requests. Wait a moment and try again.")
+            arr.append(now)
+            self.rate_buckets[key] = arr
+            if len(self.rate_buckets) > 5000:
+                self.rate_buckets = {k: v for k, v in self.rate_buckets.items() if v and now - v[-1] < 3600}
+
+    def _age_days(self, ts: str | None) -> float:
+        if not ts:
+            return 0.0
+        try:
+            parsed = time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S")
+            return (time.time() - time.mktime(parsed)) / 86400.0
+        except Exception:
+            return 0.0
+
+    def prune_runs(self) -> int:
+        """Delete old, unpublished, finished studio runs (media and metadata)."""
+        if self.retention_days <= 0 and self.retention_max_runs <= 0:
+            return 0
+        removed = 0
+        with self.lock:
+            candidates = [r for r in self.runs.values()
+                          if not r.example and r.meta.get("status") in ("done", "failed", "stopped")
+                          and not r.meta.get("example_id")]
+            candidates.sort(key=lambda r: (r.meta.get("created_at") or "", r.id), reverse=True)
+            for idx, run in enumerate(candidates):
+                too_old = self.retention_days > 0 and self._age_days(run.meta.get("created_at")) > self.retention_days
+                too_many = self.retention_max_runs > 0 and idx >= self.retention_max_runs
+                if not (too_old or too_many):
+                    continue
+                self.runs.pop(run.id, None)
+                self.by_token.pop(run.view_token, None)
+                shutil.rmtree(run.work, ignore_errors=True)
+                removed += 1
+        return removed
 
     # ---------- submit / queue / stop ----------
     def validate_submit(self, payload) -> dict:
@@ -461,6 +606,8 @@ class Studio:
         if not session or session.expires_at <= time.time():
             raise ApiError(401, "not_signed_in", "Sign in with Pollinations to direct a run.")
         opts = self.validate_submit(payload)
+        self._check_quota(session)
+        ukey = self._ukey(session)
         with self.lock:
             for existing in self.runs.values():
                 if existing.owner == sid and existing.meta.get("status") in ("queued", "running"):
@@ -482,14 +629,168 @@ class Studio:
                 "duration_s": None, "cost_usd": None, "media_url": None, "review_pass": None,
                 "warnings": [], "error": None, "media_base": f"/media/{run_id}/",
                 "options": {k: opts[k] for k in ("shots", "voice", "seed", "max_repairs", "max_cost", "title")},
+                "root_id": run_id, "parent_id": None, "version": 1,
+                "quota_user": ukey, "quota_cost_recorded": False, "example_id": None,
             }
             run = Run(id=run_id, view_token=view_token, owner=sid, meta=meta, work=work, media_dir=work,
                       api_key=session.api_key)
             self.runs[run_id] = run
             self.by_token[view_token] = run
             self._persist(run)
+            self._count_run(session)
             self.queue.put(run_id)
         return run
+
+    # ---------- edit as a new version ----------
+    def _read_plan(self, run: Run) -> dict | None:
+        plan = read_json(run.work / "plan.json", None)
+        if not isinstance(plan, dict):
+            result = read_json(run.work / "result.json", {}) or {}
+            plan = result.get("plan") if isinstance(result, dict) else None
+        return plan if isinstance(plan, dict) else None
+
+    def validate_edit(self, run: Run, payload) -> tuple[dict, float]:
+        if not isinstance(payload, dict):
+            raise ApiError(400, "invalid_request", "Send a JSON object.")
+        plan = self._read_plan(run)
+        if not plan or not isinstance(plan.get("shots"), list) or not plan["shots"]:
+            raise ApiError(409, "no_plan", "This run has no cut plan to edit.")
+        plan = json.loads(json.dumps(plan))
+        if payload.get("title") is not None:
+            plan["title"] = clean_title(payload.get("title")) or plan.get("title") or "Untitled"
+        if payload.get("logline") is not None:
+            plan["logline"] = re.sub(r"[\x00-\x1f\x7f]", " ", str(payload.get("logline"))).strip()[:300]
+        if payload.get("style") is not None:
+            plan["style"] = re.sub(r"[\x00-\x1f\x7f]", " ", str(payload.get("style"))).strip()[:500]
+        edits = payload.get("shots")
+        if edits is not None:
+            if not isinstance(edits, list) or not edits:
+                raise ApiError(400, "invalid_edit", "Send the shot changes as a list.")
+            by_id = {s.get("id"): s for s in plan["shots"] if isinstance(s, dict)}
+            seen = set()
+            for item in edits:
+                if not isinstance(item, dict):
+                    raise ApiError(400, "invalid_edit", "Each shot change must be an object.")
+                sid = str(item.get("id") or "")
+                if sid not in by_id or sid in seen:
+                    raise ApiError(400, "invalid_edit", "Unknown or duplicate shot id.")
+                seen.add(sid)
+                shot = by_id[sid]
+                if "caption" in item:
+                    shot["caption"] = re.sub(r"[\x00-\x1f\x7f]", " ", str(item.get("caption") or "")).strip()[:80]
+                if "narration" in item:
+                    shot["narration"] = re.sub(r"[\x00-\x1f\x7f]", " ", str(item.get("narration") or "")).strip()[:300]
+                if "image_prompt" in item:
+                    prompt = re.sub(r"[\x00-\x1f\x7f]", " ", str(item.get("image_prompt") or "")).strip()
+                    if len(prompt) < 8:
+                        raise ApiError(400, "invalid_edit", "Each shot prompt needs at least 8 characters.")
+                    if len(prompt) > 1000:
+                        raise ApiError(400, "invalid_edit", "Keep each shot prompt to 1000 characters or fewer.")
+                    shot["image_prompt"] = prompt
+                if "seconds" in item:
+                    try:
+                        seconds = round(as_float(item.get("seconds"), float(shot.get("seconds") or 4.0)), 2)
+                    except (TypeError, ValueError):
+                        raise ApiError(400, "invalid_edit", "Shot duration must be a number.")
+                    if not 1.0 <= seconds <= 10.0:
+                        raise ApiError(400, "invalid_edit", "Shot duration must be between 1 and 10 seconds.")
+                    shot["seconds"] = seconds
+        default_cost = float(((run.meta.get("options") or {}).get("max_cost")) or self.limits["cost_default"])
+        try:
+            max_cost = round(as_float(payload.get("max_cost"), default_cost), 2)
+        except (TypeError, ValueError):
+            raise ApiError(400, "invalid_option", "Cost limit must be a number.")
+        if not self.limits["cost_min"] <= max_cost <= self.limits["cost_max"]:
+            raise ApiError(400, "invalid_option",
+                           f"Cost limit must be between ${self.limits['cost_min']:.2f} and ${self.limits['cost_max']:.2f}.")
+        return plan, max_cost
+
+    def edit_run(self, run_id: str, sid: str, payload) -> Run:
+        with self.lock:
+            session = self.sessions.get(sid)
+            parent = self.runs.get(run_id)
+        if not session or session.expires_at <= time.time():
+            raise ApiError(401, "not_signed_in", "Sign in with Pollinations to edit a run.")
+        if not parent:
+            raise ApiError(404, "not_found", "Run not found.")
+        if parent.owner is None or parent.owner != sid:
+            raise ApiError(403, "not_your_run", "Only the director of this run can edit it.")
+        if parent.meta.get("status") != "done":
+            raise ApiError(409, "not_editable", "Only a finished run can be edited and re-rendered.")
+        plan, max_cost = self.validate_edit(parent, payload)
+        self._check_quota(session)
+        ukey = self._ukey(session)
+        with self.lock:
+            for existing in self.runs.values():
+                if existing.owner == sid and existing.meta.get("status") in ("queued", "running"):
+                    raise ApiError(409, "already_running",
+                                   "You already have a run in progress. Wait for it to finish or stop it first.")
+            pending = sum(1 for r in self.runs.values() if r.meta.get("status") == "queued")
+            if pending >= self.max_queue:
+                raise ApiError(429, "queue_full", "The queue is full. Try again when a run finishes.")
+            child_id = "run-" + time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" + secrets.token_hex(3)
+            view_token = secrets.token_urlsafe(24)
+            work = self.store / child_id
+            work.mkdir(parents=True, exist_ok=True)
+            prompt = parent.meta.get("prompt") or ""
+            (work / "prompt.txt").write_text(prompt, encoding="utf-8")
+            (work / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
+            opts = dict(parent.meta.get("options") or {})
+            opts.update({"shots": len(plan["shots"]), "title": plan.get("title"), "max_cost": max_cost,
+                         "edited": True})
+            opts.setdefault("voice", "nova")
+            opts.setdefault("seed", 42)
+            opts.setdefault("max_repairs", self.limits["max_repairs_default"])
+            meta = {
+                "id": child_id, "view_token": view_token, "owner": sid, "example": False,
+                "created_at": now_iso(), "started_at": None, "ended_at": None,
+                "prompt": prompt, "title": plan.get("title"), "status": "queued", "outcome": None,
+                "duration_s": None, "cost_usd": None, "media_url": None, "review_pass": None,
+                "warnings": [], "error": None, "media_base": f"/media/{child_id}/",
+                "options": opts, "reuse_plan": True,
+                "root_id": parent.meta.get("root_id") or parent.id, "parent_id": parent.id,
+                "version": int(parent.meta.get("version") or 1) + 1,
+                "quota_user": ukey, "quota_cost_recorded": False, "example_id": None,
+            }
+            child = Run(id=child_id, view_token=view_token, owner=sid, meta=meta, work=work, media_dir=work,
+                        api_key=session.api_key)
+            self.runs[child_id] = child
+            self.by_token[view_token] = child
+            self._persist(child)
+            self._count_run(session)
+            self.queue.put(child_id)
+        return child
+
+    def publish_run(self, run_id: str, sid: str) -> dict:
+        with self.lock:
+            session = self.sessions.get(sid)
+            run = self.runs.get(run_id)
+        if not session or session.expires_at <= time.time():
+            raise ApiError(401, "not_signed_in", "Sign in with Pollinations to publish a run.")
+        if not run:
+            raise ApiError(404, "not_found", "Run not found.")
+        if run.owner is None or run.owner != sid:
+            raise ApiError(403, "not_your_run", "Only the director of this run can publish it.")
+        if run.meta.get("status") != "done":
+            raise ApiError(409, "not_publishable", "Only a finished run can be published.")
+        if not run.meta.get("review_pass"):
+            raise ApiError(409, "not_approved", "The vision review must pass before a run can be published.")
+        if run.meta.get("example_id"):
+            return {"ok": True, "already_published": True, "example_id": run.meta["example_id"],
+                    "view_url": run.meta.get("published_url") or f"/v/{run.view_token}",
+                    "gallery_url": "/runs", "message": "This run is already in the gallery."}
+        try:
+            result = publish_example(run.work, run.meta, repo_root=self.repo_root, push=True,
+                                     github_token=self.github_token, deploy_hook=self.deploy_hook)
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(502, "publish_failed", scrub_text(f"Publishing failed: {exc}", run.work))
+        with self.lock:
+            run.meta["example_id"] = result["example_id"]
+            run.meta["published_at"] = now_iso()
+            run.meta["published_url"] = result.get("view_url")
+            self._persist(run)
+        result["ok"] = True
+        return result
 
     def find_by_id(self, run_id: str) -> Run:
         with self.lock:
@@ -578,22 +879,27 @@ class Studio:
     def _run_pipeline(self, run: Run) -> None:
         ffmpeg = shutil.which("ffmpeg") or os.environ.get("FFMPEG_BIN")
         ffprobe = shutil.which("ffprobe") or os.environ.get("FFPROBE_BIN")
-        if not ffmpeg or not ffprobe or not Path(ffmpeg).exists() or not Path(ffprobe).exists():
+        ffmpeg_ok = bool(ffmpeg and Path(ffmpeg).exists())
+        ffprobe_ok = bool(ffprobe and Path(ffprobe).exists())
+        if not self.fake_provider and not (ffmpeg_ok and ffprobe_ok):
             self._fail_run(run, "FFmpeg and ffprobe are required. Put them on PATH or set FFMPEG_BIN and FFPROBE_BIN.")
             return
+        pipeline = self.fake_pipeline if self.fake_provider else self.pipeline
         opts = run.meta["options"]
-        cmd = [sys.executable, str(self.pipeline), "--prompt-file", str(run.work / "prompt.txt"),
-               "--out", str(run.work), "--shots", str(opts["shots"]), "--voice", opts["voice"],
-               "--seed", str(opts["seed"]), "--max-repairs", str(opts["max_repairs"]),
-               "--max-cost", f"{float(opts['max_cost']):.2f}"]
+        cmd = [sys.executable, str(pipeline), "--prompt-file", str(run.work / "prompt.txt"),
+               "--out", str(run.work), "--shots", str(opts.get("shots", 3)), "--voice", opts.get("voice", "nova"),
+               "--seed", str(opts.get("seed", 42)), "--max-repairs", str(opts.get("max_repairs", 2)),
+               "--max-cost", f"{float(opts.get('max_cost', 0.25)):.2f}"]
+        if run.meta.get("reuse_plan"):
+            cmd += ["--plan", str(run.work / "plan.json")]
         if opts.get("title"):
-            cmd += ["--title", opts["title"]]
+            cmd += ["--title", str(opts["title"])]
         env = os.environ.copy()
         env["POLLINATIONS_API_KEY"] = run.api_key or ""
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
-        env["FFMPEG_BIN"] = ffmpeg
-        env["FFPROBE_BIN"] = ffprobe
+        env["FFMPEG_BIN"] = ffmpeg if ffmpeg_ok else ""
+        env["FFPROBE_BIN"] = ffprobe if ffprobe_ok else ""
         log_path = run.work / "process.log"
         with log_path.open("ab") as log_file:
             with self.lock:
@@ -688,9 +994,16 @@ class Studio:
                 meta["status"] = "failed"
                 meta["outcome"] = "failed"
                 meta["error"] = tdata.get("message") or "The run failed."
+            if meta.get("quota_user") and not meta.get("quota_cost_recorded"):
+                try:
+                    self._add_cost(meta["quota_user"], float(meta.get("cost_usd") or 0.0))
+                except Exception:
+                    pass
+                meta["quota_cost_recorded"] = True
             self._persist(run)
             print(f"[studio] {run.id} {meta['status']} outcome={meta.get('outcome')} "
                   f"cost={meta.get('cost_usd')} title={meta.get('title')!r}", flush=True)
+        self.prune_runs()
 
 
 # ---------- HTTP ----------
@@ -874,11 +1187,20 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             print(f"[studio] request error on {path}: {type(exc).__name__}", flush=True)
 
+    def _client_ip(self) -> str:
+        forwarded = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        if forwarded and re.fullmatch(r"[0-9a-fA-F:.]+", forwarded):
+            return forwarded
+        return self.client_address[0] if self.client_address else "unknown"
+
     def _route(self, method: str, path: str, query: dict) -> None:
         studio = self.server.studio
+        if path.startswith("/api/") and path != "/api/health":
+            studio.check_rate("api:" + self._client_ip(), studio.rate_limit_per_min * 4, 60)
         if method == "GET" and path == "/api/health":
             self._send_json(200, {"ok": True, "mode": "runner", "auth": "pollinations-oauth",
-                                  "service": "kinoproof-studio", "time": now_iso()})
+                                  "service": "kinoproof-studio", "provider": "stub" if studio.fake_provider else "live",
+                                  "time": now_iso()})
             return
         if method == "GET" and path == "/api/config":
             self._send_json(200, {
@@ -886,10 +1208,13 @@ class Handler(BaseHTTPRequestHandler):
                                            "app_key": bool(studio.app_key)},
                 "limits": studio.limits, "voices": list(VOICES),
                 "queue": {"max": studio.max_queue, "running": 1},
+                "quota": {"runs_per_day": studio.max_runs_per_day, "cost_usd_per_day": studio.daily_cost_budget},
+                "provider": "stub" if studio.fake_provider else "live",
                 "dev_login": studio.dev_login,
             })
             return
         if method == "GET" and path == "/api/auth/login":
+            studio.check_rate("login:" + self._client_ip(), studio.login_per_min, 60)
             redirect_uri = studio.redirect_uri(self.headers.get("Host"), self.headers.get("X-Forwarded-Proto"))
             self._redirect(studio.begin_login(redirect_uri))
             return
@@ -948,13 +1273,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"runs": studio.list_runs()})
             return
         if path == "/api/runs" and method == "POST":
+            studio.check_rate("submit:" + self._client_ip(), studio.submit_per_hour, 3600)
             sid, _session = self._require_session()
             payload = self._read_json_body()
             run = studio.submit(sid, payload)
             self._send_json(201, {"run": studio.list_row(run), "run_id": run.id,
                                   "view_url": f"/v/{run.view_token}"})
             return
-        m = re.fullmatch(r"/api/runs/([A-Za-z0-9_-]+)(?:/(stream|events|stop))?", path)
+        m = re.fullmatch(r"/api/runs/([A-Za-z0-9_-]+)(?:/(stream|events|stop|edit|publish|plan))?", path)
         if m:
             run_id, action = m.group(1), m.group(2)
             if method == "GET" and action is None:
@@ -965,6 +1291,23 @@ class Handler(BaseHTTPRequestHandler):
             run = studio.find_by_id(run_id)
             if run.owner is None or run.owner != sid:
                 raise ApiError(403, "not_your_run", "Only the director of this run can access it here.")
+            if method == "POST" and action == "edit":
+                studio.check_rate("submit:" + self._client_ip(), studio.submit_per_hour, 3600)
+                payload = self._read_json_body()
+                child = studio.edit_run(run_id, sid, payload)
+                self._send_json(201, {"run": studio.list_row(child), "run_id": child.id,
+                                      "view_url": f"/v/{child.view_token}", "parent_id": run.id})
+                return
+            if method == "GET" and action == "plan":
+                plan = studio._read_plan(run)
+                if not plan:
+                    raise ApiError(404, "no_plan", "This run has no cut plan.")
+                self._send_json(200, {"plan": plan})
+                return
+            if method == "POST" and action == "publish":
+                result = studio.publish_run(run_id, sid)
+                self._send_json(200, result)
+                return
             if method == "GET" and action == "stream":
                 self._sse(run, self._after_param(query))
                 return
@@ -1096,15 +1439,28 @@ def main() -> None:
     ap.add_argument("--dev-login", action="store_true", default=os.environ.get("STUDIO_DEV_LOGIN") == "1",
                     help="loopback-only test sign-in using POLLINATIONS_API_KEY; never use in production")
     ap.add_argument("--no-examples", action="store_true", help="do not import the examples/ gallery")
+    ap.add_argument("--fake-provider", action="store_true", default=os.environ.get("STUDIO_FAKE_PROVIDER") == "1",
+                    help="use the stub pipeline (no paid API calls) for the whole chain")
+    ap.add_argument("--max-runs-per-day", type=int, default=int(os.environ.get("STUDIO_MAX_RUNS_PER_DAY", "6")))
+    ap.add_argument("--daily-cost-usd", type=float, default=float(os.environ.get("STUDIO_DAILY_COST_USD", "1.00")))
+    ap.add_argument("--retention-days", type=int, default=int(os.environ.get("STUDIO_RETENTION_DAYS", "14")))
+    ap.add_argument("--retention-max-runs", type=int, default=int(os.environ.get("STUDIO_RETENTION_MAX_RUNS", "100")))
+    ap.add_argument("--max-queue", type=int, default=int(os.environ.get("STUDIO_MAX_QUEUE", "8")))
+    ap.add_argument("--repo-root", default=os.environ.get("STUDIO_REPO_ROOT") or str(ROOT))
     args = ap.parse_args()
 
     loopback = args.host in ("127.0.0.1", "localhost", "::1")
-    if args.dev_login and not loopback:
-        raise SystemExit("--dev-login is only allowed on a loopback host (127.0.0.1, localhost, ::1).")
+    if args.dev_login and (not loopback or (args.public_url or "").startswith("https://")):
+        raise SystemExit("--dev-login is only allowed on a loopback host without a public HTTPS URL.")
     dev_key = os.environ.get("POLLINATIONS_API_KEY", "").strip() if args.dev_login else None
     studio = Studio(store=Path(args.store), public_url=args.public_url,
                     app_key=os.environ.get("POLLINATIONS_APP_KEY"), dev_login=args.dev_login,
-                    dev_key=dev_key, import_examples=not args.no_examples)
+                    dev_key=dev_key, import_examples=not args.no_examples,
+                    fake_provider=args.fake_provider, max_runs_per_day=args.max_runs_per_day,
+                    daily_cost_budget=args.daily_cost_usd, retention_days=args.retention_days,
+                    retention_max_runs=args.retention_max_runs, max_queue=args.max_queue,
+                    repo_root=Path(args.repo_root), github_token=os.environ.get("GITHUB_TOKEN"),
+                    deploy_hook=os.environ.get("VERCEL_DEPLOY_HOOK"))
     server = StudioHTTPServer((args.host, args.port), Handler)
     server.studio = studio
     port = server.server_address[1]
