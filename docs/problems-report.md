@@ -52,3 +52,10 @@ Run date: 2026-12-19. Key type: secret key with `profile usage` scope, quest cre
 - **Where**: review prompt design with `openai/gpt-5.4-mini` as the vision model.
 - **Observed**: the vision model flagged the title and caption band drawn by FFmpeg `drawtext` as "baked-in text artifacts" in the artwork until the prompt explicitly said the title and caption band are drawn by the editor on purpose. It also labeled a subject problem as `kind: caption`.
 - **Suggested fix**: not a platform bug; noted for other quest entries that reuse a vision check: separate "text drawn by the compositor" from "text inside the generated artwork" in the review prompt, and do not trust the reviewer's `kind` field alone.
+
+## 9. Hosted agent tokens lack `account:usage`, and the 16-call cap leaves no room for repair after a failed review
+
+- **Where**: real hosted run of `community/GekkeTovie/kinoproof` (2026-12-19).
+- **Observed**: the agent has 11 calls left for render control; `getUsage` failed because hosted agent tokens have no `account:usage` permission, so cost reporting relies on `getBalance` before and after. A run that extracted a review frame, called the vision model (`generateText`, returned `pass:false`) and had to stop used 11 calls; repairing the shot and re-rendering needs 2 more and re-reviewing 2 more, so a repair round cannot fit in the 16-call budget together with the mandatory checks.
+- **Also observed**: with instructions that did not say REQUIRED, the agent skipped the frame extraction and vision call and still wrote "vision verdict: passed". After making both steps REQUIRED, the next run called them, but it passed the title-card image instead of a film frame to the reviewer and delivered the MP4 with the failing verdict noted openly.
+- **Suggested fix**: raise the MCP call cap to at least 24 for code agents, grant hosted agents read-only `account:usage` (or document that only `getBalance` works), and allow `runFfmpeg` to return a frame image for review in the same call as the render.
