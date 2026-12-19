@@ -197,7 +197,8 @@ class Studio:
                  fake_provider: bool = False, max_runs_per_day: int = 6, daily_cost_budget: float = 1.00,
                  retention_days: int = 14, retention_max_runs: int = 100,
                  rate_limit_per_min: int = 240, submit_per_hour: int = 6, login_per_min: int = 20,
-                 repo_root: Path | None = None, github_token: str | None = None, deploy_hook: str | None = None):
+                 repo_root: Path | None = None, github_token: str | None = None, deploy_hook: str | None = None,
+                 base_path: str | None = None):
         self.store = Path(store or (ROOT / "studio_runs")).resolve()
         self.store.mkdir(parents=True, exist_ok=True)
         self.examples_dir = Path(examples_dir or EXAMPLES_DIR)
@@ -205,6 +206,11 @@ class Studio:
         self.fake_pipeline = ROOT / "studio" / "fake_pipeline.py"
         self.fake_provider = bool(fake_provider)
         self.public_url = public_url.rstrip("/") if public_url else None
+        raw_base = base_path
+        if raw_base is None and self.public_url:
+            raw_base = urllib.parse.urlsplit(self.public_url).path
+        raw_base = (raw_base or "").strip()
+        self.base_path = ("/" + raw_base.strip("/")) if raw_base.strip("/") else ""
         self.app_key = app_key if app_key and app_key.startswith("pk_") else None
         self.dev_login = bool(dev_login and dev_key)
         self.dev_key = dev_key
@@ -365,7 +371,7 @@ class Studio:
         host = host or "127.0.0.1"
         if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+", host):
             host = "127.0.0.1"
-        return f"{scheme}://{host}/api/auth/callback"
+        return f"{scheme}://{host}{self.base_path}/api/auth/callback"
 
     def begin_login(self, redirect_uri: str) -> str:
         verifier, challenge = make_pkce()
@@ -1083,7 +1089,8 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
     def _cookie(self, sid: str, max_age: int, secure: bool) -> str:
-        cookie = f"{SESSION_COOKIE}={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+        path = self.server.studio.base_path or "/"
+        cookie = f"{SESSION_COOKIE}={sid}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={max_age}"
         return cookie + ("; Secure" if secure else "")
 
     def _is_secure_request(self) -> bool:
@@ -1186,6 +1193,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(parsed.path)
         query = urllib.parse.parse_qs(parsed.query)
+        base = self.server.studio.base_path
+        if base and (path == base or path.startswith(base + "/")):
+            path = path[len(base):] or "/"
         try:
             self._route(method, path, query)
         except ApiError as exc:
@@ -1215,7 +1225,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/api/health":
             self._send_json(200, {"ok": True, "mode": "runner", "auth": "pollinations-oauth",
                                   "service": "kinoproof-studio", "provider": "stub" if studio.fake_provider else "live",
-                                  "time": now_iso()})
+                                  "base_path": studio.base_path, "time": now_iso()})
             return
         if method == "GET" and path == "/api/config":
             self._send_json(200, {
@@ -1225,6 +1235,7 @@ class Handler(BaseHTTPRequestHandler):
                 "queue": {"max": studio.max_queue, "running": 1},
                 "quota": {"runs_per_day": studio.max_runs_per_day, "cost_usd_per_day": studio.daily_cost_budget},
                 "provider": "stub" if studio.fake_provider else "live",
+                "base_path": studio.base_path,
                 "dev_login": studio.dev_login,
             })
             return
@@ -1234,17 +1245,18 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect(studio.begin_login(redirect_uri))
             return
         if method == "GET" and path == "/api/auth/callback":
+            prefix = studio.base_path
             if query.get("error"):
-                self._redirect("/?auth=denied")
+                self._redirect(prefix + "/?auth=denied")
                 return
             try:
                 sid, expires_in = studio.complete_login(
                     (query.get("code") or [""])[0], (query.get("state") or [""])[0])
             except ApiError:
-                self._redirect("/?auth=failed")
+                self._redirect(prefix + "/?auth=failed")
                 return
             secure = self._is_secure_request()
-            self._redirect("/?auth=ok", {"Set-Cookie": self._cookie(sid, expires_in, secure)})
+            self._redirect(prefix + "/?auth=ok", {"Set-Cookie": self._cookie(sid, expires_in, secure)})
             return
         if method == "GET" and path == "/api/auth/session":
             session = studio.get_session(self._sid())
@@ -1280,7 +1292,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self._security_headers("application/json")
-            self.send_header("Set-Cookie", self._cookie(sid, 3600, False))
+            self.send_header("Set-Cookie", self._cookie(sid, 3600, self._is_secure_request()))
             self.end_headers()
             self.wfile.write(body)
             return
@@ -1370,9 +1382,19 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_file(WEB_DIR / "favicon.svg", cache="public, max-age=300", content_type="image/svg+xml")
             return
         if method in ("GET", "HEAD") and (path in ("/", "/runs", "/studio") or re.fullmatch(r"/v/[A-Za-z0-9_-]+", path)):
-            self._serve_file(WEB_DIR / "index.html", cache="no-cache", content_type="text/html; charset=utf-8")
+            self._serve_index()
             return
         raise ApiError(404, "not_found", "Not found.")
+
+    def _serve_index(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        base = self.server.studio.base_path
+        if base:
+            html = html.replace("<head>", f'<head>\n  <meta name="kp-base" content="{base}">', 1)
+            html = html.replace('href="/assets/', f'href="{base}/assets/')
+            html = html.replace('src="/assets/', f'src="{base}/assets/')
+            html = html.replace('href="/favicon.svg"', f'href="{base}/favicon.svg"')
+        self._send_bytes(200, html.encode("utf-8"), "text/html; charset=utf-8", cache="no-cache")
 
     def _after_param(self, query: dict) -> int:
         try:
@@ -1475,7 +1497,8 @@ def main() -> None:
                     daily_cost_budget=args.daily_cost_usd, retention_days=args.retention_days,
                     retention_max_runs=args.retention_max_runs, max_queue=args.max_queue,
                     repo_root=Path(args.repo_root), github_token=os.environ.get("GITHUB_TOKEN"),
-                    deploy_hook=os.environ.get("VERCEL_DEPLOY_HOOK"))
+                    deploy_hook=os.environ.get("VERCEL_DEPLOY_HOOK"),
+                    base_path=os.environ.get("STUDIO_BASE_PATH") or None)
     server = StudioHTTPServer((args.host, args.port), Handler)
     server.studio = studio
     port = server.server_address[1]

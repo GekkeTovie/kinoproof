@@ -3,7 +3,7 @@
 KinoProof Studio is a browser front end for the pipeline in `skills/kinoproof/scripts/kinoproof.py`. It shows a run while it happens: the call sheet, the live storyboard, the six production phases, the vision review, the repair prompt changes, the director log, the cost meter and the final cut. Every run also has a public read-only viewer link that needs no account.
 
 - Live read-only gallery and viewer (Vercel): <https://kinoproof.vercel.app>
-- Public live studio (VPS behind Caddy, HTTPS): <https://kinoproof.185.228.82.238.nip.io>
+- Public live studio (Vercel `/studio`, proxied to the VPS director): <https://kinoproof.vercel.app/studio>
 - Source: <https://github.com/GekkeTovie/kinoproof>
 
 ## What runs where
@@ -11,7 +11,7 @@ KinoProof Studio is a browser front end for the pipeline in `skills/kinoproof/sc
 | Part | Where | Notes |
 | --- | --- | --- |
 | Static frontend, example gallery, public viewer for the example runs | Vercel (`web/` + `vercel.json`) | `vercel deploy --prod` works without a build step. `/runs`, `/studio` and `/v/<token>` rewrite to `index.html`. |
-| Live director (start, stop, queue, SSE, real pipeline runs) | VPS `tovie.it.com` (systemd user service `kinoproof-studio`, 127.0.0.1:8910) or a local machine | A run takes 20 s to several minutes of FFmpeg and paid API calls. That does not fit the Vercel function time limit, so the director is a separate long-lived Python process behind Caddy. |
+| Live director (start, stop, queue, SSE, real pipeline runs) | VPS `tovie.it.com` (systemd user service `kinoproof-studio`, 127.0.0.1:8910), exposed at `https://kinoproof.vercel.app/studio` through a Vercel rewrite to `kinoproof-origin.185.228.82.238.nip.io` | A run takes 20 s to several minutes of FFmpeg and paid API calls. That does not fit the Vercel function time limit, so the director is a separate long-lived Python process behind Caddy. |
 | Live viewer during a run | Same studio server (`/v/<token>`) | Read-only, no account, same SSE stream as the director view. |
 | Gallery of a live run | `studio_runs/<id>/` | Saved on the studio machine; copy it into `examples/` and rerun `python studio/build_static.py` to publish it on the static site. |
 
@@ -81,15 +81,21 @@ For a live run shared with friends, keep the studio running on the machine or VP
 
 ## Public studio on the VPS
 
-- URL: <https://kinoproof.185.228.82.238.nip.io> (nip.io points at the VPS IP; HTTPS certificate by Caddy).
+- Public URL: <https://kinoproof.vercel.app/studio>. The browser only sees the Vercel host; the Vercel rewrite `/studio` and `/studio/:path*` proxies to `https://kinoproof-origin.185.228.82.238.nip.io` (Caddy on the VPS, HTTPS certificate by Caddy).
+- The old URL `https://kinoproof.185.228.82.238.nip.io` permanently redirects to `https://kinoproof.vercel.app/studio`. The proxy uses a separate origin host so that this redirect cannot loop with the Vercel rewrite.
 - Code: `/home/tovieit/sites/kinoproof` (git clone of `main`).
 - Service: systemd user unit `~/.config/systemd/user/kinoproof-studio.service`, `Restart=always`, enabled at login (linger is on). It runs `python3 studio/server.py --host 127.0.0.1 --port 8910` with `EnvironmentFile=/home/tovieit/apps/kinoproof/studio.env` (mode 600). Log: `/home/tovieit/apps/kinoproof/studio.log`.
 - Store: `/home/tovieit/apps/kinoproof/store` (runs, `quota.json`, `imported.json`).
-- Caddy: site block appended to `/home/tovieit/apps/caddy/Caddyfile` with `reverse_proxy 127.0.0.1:8910` and `flush_interval -1` for SSE; a timestamped `Caddyfile.bak-kinoproof-*` backup is next to it. Reload with `caddy reload --config /home/tovieit/apps/caddy/Caddyfile`.
+- Caddy: `kinoproof-origin.185.228.82.238.nip.io` has `reverse_proxy 127.0.0.1:8910` with `flush_interval -1` for SSE; `kinoproof.185.228.82.238.nip.io` redirects to the Vercel `/studio` URL. A timestamped `Caddyfile.bak-kinoproof-*` backup is next to it. Reload with `caddy reload --config /home/tovieit/apps/caddy/Caddyfile`.
 - Health: `GET /api/health` returns `{"ok": true, "mode": "runner", "provider": "live"}`; `GET /api/config` shows the limits.
 - Update: `cd /home/tovieit/sites/kinoproof && git pull --ff-only`, then `systemctl --user restart kinoproof-studio`.
-- Sign-in uses Pollinations OAuth without an App Key for now (the consent page shows the host name). Set `POLLINATIONS_APP_KEY=pk_...` in the env file to show the app name; the redirect URI is `https://kinoproof.185.228.82.238.nip.io/api/auth/callback`.
+- `STUDIO_PUBLIC_URL=https://kinoproof.vercel.app/studio`; the base path `/studio` is derived from it (or set `STUDIO_BASE_PATH`). The studio then prefixes its HTML asset URLs, redirects, SSE/API URLs and cookie path (`Path=/studio`) with that prefix. The OAuth redirect URI is `https://kinoproof.vercel.app/studio/api/auth/callback`.
+- Sign-in uses Pollinations OAuth without an App Key for now (the consent page shows the host name). Set `POLLINATIONS_APP_KEY=pk_...` in the env file to show the app name.
 - To make **Publish to gallery** push from the VPS, set `GITHUB_TOKEN` (fine-grained token with contents write on `GekkeTovie/kinoproof`) in the env file, or `VERCEL_DEPLOY_HOOK` if a hook should run after the push. Without it, publish still copies the run to `examples/`, rebuilds `web/data/runs/` and commits, but the push fails and the site does not update until you push from a machine with git credentials.
+
+## Vercel subpath proxy
+
+`vercel.json` rewrites `/studio` and `/studio/:path*` to the VPS origin host. Vercel passes the streamed SSE response, cookies, `Location` redirects, request bodies and headers through to the browser under `kinoproof.vercel.app`, so no Vercel function runs and no serverless time limit applies. The gallery (`/`, `/runs`, `/v/<token>`) stays static on Vercel and is not touched by the proxy. The response CSP sent by the VPS allows only `'self'` scripts, same-origin API/SSE connections, Google Fonts, and the gallery media hosts.
 
 ## Edit a cut into a new version
 
@@ -131,4 +137,4 @@ Environment variables on the VPS env file (defaults in brackets):
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
-17 tests. `tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests, stop, the fake-provider run, edit versions, publish to a temporary git repo, quota, rate limit, queue restart and retention.
+18 tests. `tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests, stop, the fake-provider run, edit versions, publish to a temporary git repo, quota, rate limit, queue restart, retention and the `/studio` base path (asset URLs, cookie path, redirects, OAuth redirect URI).

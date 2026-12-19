@@ -450,5 +450,75 @@ class StudioUpgradeTest(unittest.TestCase):
             studio.find_by_id(run.id)
 
 
+class BasePathHttpTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.studio = server.Studio(store=Path(cls.tmp.name), public_url="https://kinoproof.vercel.app/studio",
+                                   dev_login=True, dev_key=KEY, import_examples=False, workers=0)
+        cls.httpd = server.StudioHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.httpd.studio = cls.studio
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.tmp.cleanup()
+
+    def request(self, path, method="GET", body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        data = json.dumps(body).encode() if isinstance(body, dict) else body
+        hdrs = {"Content-Type": "application/json"} if isinstance(body, dict) else {}
+        hdrs.update(headers or {})
+        conn.request(method, path, body=data, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        out = (resp.status, dict(resp.getheaders()), raw)
+        conn.close()
+        return out
+
+    def test_base_path_routes_assets_cookie_and_oauth_redirect(self):
+        status, _, raw = self.request("/studio/api/health")
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertEqual(data["base_path"], "/studio")
+        self.assertEqual(data["mode"], "runner")
+        status, _, raw = self.request("/studio/")
+        self.assertEqual(status, 200)
+        html = raw.decode()
+        self.assertIn('<meta name="kp-base" content="/studio">', html)
+        self.assertIn('/studio/assets/app.js', html)
+        self.assertIn('/studio/assets/styles.css', html)
+        self.assertIn('/studio/favicon.svg', html)
+        status, headers, _ = self.request("/studio/assets/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", headers.get("Content-Type", ""))
+        status, headers, _ = self.request("/studio/api/auth/login")
+        self.assertEqual(status, 302)
+        loc = urllib.parse.urlsplit(headers["Location"])
+        q = urllib.parse.parse_qs(loc.query)
+        self.assertEqual(q["redirect_uri"], ["https://kinoproof.vercel.app/studio/api/auth/callback"])
+        status, headers, _ = self.request("/studio/api/auth/callback?code=x&state=bad")
+        self.assertEqual(status, 302)
+        self.assertEqual(headers["Location"], "/studio/?auth=failed")
+        status, headers, _ = self.request("/studio/api/auth/dev", method="POST")
+        self.assertEqual(status, 200)
+        self.assertIn("Path=/studio", headers["Set-Cookie"])
+        self.assertIn("HttpOnly", headers["Set-Cookie"])
+        self.assertIn("Secure", headers["Set-Cookie"])
+        # The same routes work without the prefix, as the Vercel rewrite strips it.
+        status, _, raw = self.request("/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["base_path"], "/studio")
+        # Redirect URI with no public URL still carries the base path.
+        fallback = server.Studio(store=Path(self.tmp.name) / "fallback", base_path="/studio",
+                                 import_examples=False, workers=0)
+        self.assertEqual(fallback.redirect_uri("kinoproof-origin.example"),
+                         "http://kinoproof-origin.example/studio/api/auth/callback")
+
+
 if __name__ == "__main__":
     unittest.main()

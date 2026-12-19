@@ -57,6 +57,16 @@
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
+  // The studio can be served under a path prefix (for example /studio on Vercel).
+  const BASE = ((document.querySelector('meta[name="kp-base"]') || {}).content || '').replace(/\/+$/, '');
+  function b(path) {
+    if (!path) return BASE || '/';
+    if (/^https?:\/\//.test(path)) return path;
+    const p = String(path).startsWith('/') ? String(path) : '/' + path;
+    if (!BASE) return p;
+    if (p === BASE || p.startsWith(BASE + '/')) return p;
+    return BASE + p;
+  }
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -91,6 +101,7 @@
     let url;
     if (/^https?:\/\//.test(file)) url = file;
     else url = (view.mediaBase || '') + String(file).replace(/^\/+/, '');
+    if (url.startsWith('/')) url = b(url);
     if (version) url += (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(version);
     return url;
   }
@@ -99,7 +110,7 @@
   async function api(path, opts = {}) {
     const init = { cache: 'no-store', credentials: 'same-origin', ...opts, headers: { ...(opts.headers || {}) } };
     if (opts.body && typeof opts.body !== 'string') { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json'; }
-    const res = await fetch(path, init);
+    const res = await fetch(b(path), init);
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (!res.ok) {
@@ -300,11 +311,11 @@
     const runner = app.mode === 'runner';
     const name = app.route.name;
     const isView = name === 'view';
-    const brandHref = runner && !isView ? '/' : '/runs';
+    const brandHref = b(runner && !isView ? '/' : '/runs');
     let nav = '';
-    if (isView) nav = '<nav class="nav" aria-label="Main"><a class="nav__link" href="/runs" data-link>All runs</a></nav>';
-    else if (runner) nav = '<nav class="nav" aria-label="Main"><a class="nav__link" href="/" data-link ' + (name === 'studio' ? 'aria-current="page"' : '') + '>Studio</a><a class="nav__link" href="/runs" data-link ' + (name === 'runs' ? 'aria-current="page"' : '') + '>Runs</a></nav>';
-    else nav = '<nav class="nav" aria-label="Main"><a class="nav__link" href="/runs" data-link ' + (name === 'runs' ? 'aria-current="page"' : '') + '>Runs</a></nav>';
+    if (isView) nav = '<nav class="nav" aria-label="Main"><a class="nav__link" href="' + b('/runs') + '" data-link>All runs</a></nav>';
+    else if (runner) nav = '<nav class="nav" aria-label="Main"><a class="nav__link" href="' + b('/') + '" data-link ' + (name === 'studio' ? 'aria-current="page"' : '') + '>Studio</a><a class="nav__link" href="' + b('/runs') + '" data-link ' + (name === 'runs' ? 'aria-current="page"' : '') + '>Runs</a></nav>';
+    else nav = '<nav class="nav" aria-label="Main"><a class="nav__link" href="' + b('/runs') + '" data-link ' + (name === 'runs' ? 'aria-current="page"' : '') + '>Runs</a></nav>';
     let account = '';
     if (runner && !isView) {
       if (app.session.authenticated) {
@@ -317,7 +328,7 @@
           (quota && quota.max_runs ? '<span class="account__balance">' + Math.max(0, quota.max_runs - quota.used_runs) + ' runs left today</span>' : '') +
           '<button class="btn btn--ghost btn--small" type="button" data-action="logout">Sign out</button></div>';
       } else if (name === 'studio') {
-        account = '<div class="account"><a class="btn btn--primary btn--small" href="/api/auth/login">Sign in with Pollinations</a></div>';
+        account = '<div class="account"><a class="btn btn--primary btn--small" href="' + b('/api/auth/login') + '">Sign in with Pollinations</a></div>';
       }
     }
     return '<div class="topbar__inner"><a class="brand" href="' + brandHref + '" data-link aria-label="KinoProof Studio home">' + BRAND_MARK + 'KinoProof<span class="brand__sub">Studio</span></a>' + nav + account + '</div>';
@@ -350,7 +361,8 @@
   async function onRoute() {
     closeLightbox();
     cleanupRun();
-    const path = location.pathname.replace(/\/+$/, '') || '/';
+    let path = location.pathname.replace(/\/+$/, '') || '/';
+    if (BASE && (path === BASE || path.startsWith(BASE + '/'))) path = path.slice(BASE.length) || '/';
     if (path === '/runs' || path === '/gallery') app.route = { name: 'runs', token: null };
     else if (path.startsWith('/v/')) app.route = { name: 'view', token: path.slice(3).split('/')[0] };
     else app.route = { name: 'studio', token: null };
@@ -437,7 +449,7 @@
     return '<section class="panel empty-stage" aria-labelledby="empty-title">' +
       '<h2 id="empty-title">The cutting room is quiet.</h2>' +
       '<p>Write a brief in the call sheet and start a run. Every shot, vision review, repair and the final cut will appear here while it happens.</p>' +
-      '<div class="empty-stage__actions"><a class="btn btn--ghost" href="/runs" data-link>See previous cuts</a></div>' +
+      '<div class="empty-stage__actions"><a class="btn btn--ghost" href="' + b('/runs') + '" data-link>See previous cuts</a></div>' +
       '</section>';
   }
 
@@ -452,8 +464,8 @@
   }
 
   function viewerLink() {
-    if (app.run && app.run.viewUrl) return new URL(app.run.viewUrl, location.origin).href;
-    if (app.route.name === 'view' && app.route.token) return location.origin + '/v/' + app.route.token;
+    if (app.run && app.run.viewUrl) return new URL(b(app.run.viewUrl), location.origin).href;
+    if (app.route.name === 'view' && app.route.token) return location.origin + b('/v/' + app.route.token);
     return location.href;
   }
 
@@ -470,7 +482,7 @@
     if ((meta.version || 1) > 1) chips.push('<span class="chip chip--idle">Version ' + esc(meta.version) + '</span>');
     const versionLinks = (app.versions && app.versions.length > 1)
       ? '<nav class="version-links" aria-label="Versions">' + app.versions.map((vr) =>
-          '<a class="version-link" href="' + esc(vr.view_url) + '" data-link' + (Number(vr.version) === Number(meta.version || 1) ? ' aria-current="true"' : '') + '>' +
+          '<a class="version-link" href="' + esc(b(vr.view_url)) + '" data-link' + (Number(vr.version) === Number(meta.version || 1) ? ' aria-current="true"' : '') + '>' +
           'Version ' + esc(vr.version) + (vr.status && isTerminal(vr.status) ? '' : ' · ' + esc(vr.status || '')) + '</a>').join('') + '</nav>'
       : '';
     const actions = [];
@@ -478,8 +490,8 @@
       if (v.status === 'queued' || v.status === 'running') {
         actions.push('<button class="btn btn--danger btn--small" type="button" data-action="stop-run"' + (app.stopping ? ' disabled' : '') + '>' + (app.stopping ? 'Stopping…' : 'Stop run') + '</button>');
       }
-      actions.push('<button class="btn btn--small" type="button" data-action="copy-link" data-url="' + esc(app.run.viewUrl) + '">Copy viewer link</button>');
-      actions.push('<a class="btn btn--ghost btn--small" href="' + esc(app.run.viewUrl) + '" data-link>Open viewer</a>');
+      actions.push('<button class="btn btn--small" type="button" data-action="copy-link" data-url="' + esc(b(app.run.viewUrl)) + '">Copy viewer link</button>');
+      actions.push('<a class="btn btn--ghost btn--small" href="' + esc(b(app.run.viewUrl)) + '" data-link>Open viewer</a>');
       if (isTerminal(v.status)) actions.push('<button class="btn btn--primary btn--small" type="button" data-action="run-again">Run again</button>');
     } else if (app.source === 'viewer') {
       if (app.replaying) actions.push('<button class="btn btn--small" type="button" data-action="skip-replay">Skip to end</button>');
@@ -691,10 +703,10 @@
     if (director && f.review_pass && !v.meta.published) actions.push('<button class="btn btn--primary" type="button" data-action="publish-run"' + (app.publishBusy ? ' disabled' : '') + '>' + (app.publishBusy ? 'Publishing…' : 'Publish to gallery') + '</button>');
     if (director) actions.push('<button class="btn" type="button" data-action="edit-run"' + (app.editing ? ' disabled' : '') + '>Edit and re-render</button>');
     if (director) actions.push('<button class="btn" type="button" data-action="run-again">Run again</button>');
-    actions.push('<button class="btn" type="button" data-action="copy-link" data-url="' + esc(app.run ? app.run.viewUrl : location.pathname) + '">Copy viewer link</button>');
+    actions.push('<button class="btn" type="button" data-action="copy-link" data-url="' + esc(app.run ? b(app.run.viewUrl) : location.pathname) + '">Copy viewer link</button>');
     if (f.media_url) actions.push('<button class="btn btn--ghost" type="button" data-action="copy-text" data-url="' + esc(f.media_url) + '">Copy media link</button>');
-    if (director) actions.push('<a class="btn btn--ghost" href="' + esc(app.run.viewUrl) + '" data-link>Open viewer</a>');
-    if (director && v.meta.published) actions.push('<a class="btn btn--ghost" href="/runs" data-link>In the gallery</a>');
+    if (director) actions.push('<a class="btn btn--ghost" href="' + esc(b(app.run.viewUrl)) + '" data-link>Open viewer</a>');
+    if (director && v.meta.published) actions.push('<a class="btn btn--ghost" href="' + b('/runs') + '" data-link>In the gallery</a>');
     const warnNote = f.review_pass ? '' : '<p class="panel__note">The vision reviewer did not pass every check. The warnings are listed in full.</p>';
     const pubNotice = app.publishNotice ? '<p class="form__notice form__notice--info" role="status">' + esc(app.publishNotice) + '</p>' : '';
     const pubError = app.publishError ? '<p class="form__notice form__notice--error" role="alert">' + esc(app.publishError) + '</p>' : '';
@@ -829,7 +841,7 @@
       '<li>Your user key stays on the studio server and goes only to the pipeline process. It never enters a page, event or log.</li>' +
       '<li>Viewer links are public, read-only and need no account.</li>' +
       '</ul>' +
-      '<div class="btn-row"><a class="btn btn--primary" href="/api/auth/login">Sign in with Pollinations</a><a class="btn btn--ghost" href="/runs" data-link>Watch previous runs</a></div>' +
+      '<div class="btn-row"><a class="btn btn--primary" href="' + b('/api/auth/login') + '">Sign in with Pollinations</a><a class="btn btn--ghost" href="' + b('/runs') + '" data-link>Watch previous runs</a></div>' +
       authNoticeHtml() +
       '<p class="auth-card__foot">Prefer the command line? Set POLLINATIONS_API_KEY in your shell and run skills/kinoproof/scripts/kinoproof.py. The studio is an alternative front end for the same pipeline.</p>' +
       '</section></div>';
@@ -895,7 +907,7 @@
   // ---------- SSE and live events ----------
   function connectSSE(url, source) {
     if (app.es) { try { app.es.close(); } catch (e) { /* ignore */ } }
-    const es = new EventSource(url);
+    const es = new EventSource(b(url));
     app.es = es;
     es.onmessage = (msg) => {
       let ev;
@@ -989,7 +1001,7 @@
       const missing = err.status === 404;
       $('#main').innerHTML = '<div class="shell"><div class="notice' + (missing ? '' : ' notice--error') + '" role="alert"><h2>' + (missing ? 'This viewer link does not exist.' : 'The viewer could not load this run.') + '</h2>' +
         '<p>' + (missing ? 'Check the link, or open the runs gallery to pick another cut.' : esc(err.message || 'Try again in a moment.')) + '</p>' +
-        '<div class="notice__actions btn-row"><a class="btn btn--primary" href="/runs" data-link>Open the runs gallery</a></div></div></div>';
+        '<div class="notice__actions btn-row"><a class="btn btn--primary" href="' + b('/runs') + '" data-link>Open the runs gallery</a></div></div></div>';
     }
   }
 
@@ -1040,8 +1052,8 @@
   // ---------- runs gallery ----------
   function runCardHtml(row) {
     const oi = outcomeInfo(row);
-    const viewUrl = row.view_url || ('/v/' + row.token);
-    const thumb = row.thumb || ((row.media_base || '') + 'shots/s1.jpg');
+    const viewUrl = b(row.view_url || ('/v/' + row.token));
+    const thumb = b(row.thumb || ((row.media_base || '') + 'shots/s1.jpg'));
     const title = row.title || (row.status === 'queued' ? 'Queued run' : row.status === 'running' ? 'Live run' : 'Untitled run');
     const facts = [];
     if (row.duration_s != null) facts.push('<span>' + fmtSecs(row.duration_s, 1) + '</span>');
@@ -1101,7 +1113,7 @@
     }
   }
 
-  const PUBLIC_STUDIO_URL = 'https://kinoproof.185.228.82.238.nip.io';
+  const PUBLIC_STUDIO_URL = 'https://kinoproof.vercel.app/studio';
 
   async function renderStaticHome() {
     $('#main').innerHTML = '<div class="shell"><div class="page-head"><h1>A proof-gated video director.</h1>' +
@@ -1182,7 +1194,7 @@
     if (action === 'copy-link') {
       e.preventDefault();
       const raw = el.getAttribute('data-url') || location.href;
-      const abs = /^https?:\/\//.test(raw) ? raw : new URL(raw, location.origin).href;
+      const abs = /^https?:\/\//.test(raw) ? raw : new URL(b(raw.startsWith('/') ? raw : '/' + raw), location.origin).href;
       copyText(abs, el); return;
     }
     if (action === 'copy-text') {
@@ -1258,7 +1270,7 @@
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 2500);
-      const res = await fetch('/api/health', { cache: 'no-store', signal: ctrl.signal });
+      const res = await fetch(b('/api/health'), { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();

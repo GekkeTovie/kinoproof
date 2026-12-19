@@ -42,7 +42,7 @@ Useful flags: `--plan plan.json` (reuse an edited plan), `--shots`, `--title`, `
 
 ## KinoProof Studio (live GUI and public viewer)
 
-**Live public studio:** <https://kinoproof.185.228.82.238.nip.io> · **Live read-only gallery and viewer:** <https://kinoproof.vercel.app>
+**Live public studio:** <https://kinoproof.vercel.app/studio> · **Live read-only gallery and viewer:** <https://kinoproof.vercel.app>
 
 KinoProof Studio is a director's room in the browser. Write a brief, pick shots, voice, seed, repairs and a hard cost limit, then watch the run: a live storyboard whose cards fill in as images arrive, the Plan → Generate → Edit → Look → Repair → Deliver phase bar with timings, the vision review with pass/fail checks and the repair prompt changes, the director log, the cost meter, and the final cut with ffprobe specs. Every run gets a public read-only viewer link that works without an account. A finished cut can be edited on the cut sheet (title, captions, narration, seconds, image prompt) and re-rendered as a new version while the old version stays; an approved run can be published to the Vercel gallery in one click. The public studio enforces one active run per visitor, a bounded persistent queue, per-account daily run and cost quota, IP rate limits, hard `--max-cost` stops, stop button and retention pruning. The studio is stdlib-only Python plus an SSE event stream (`events.jsonl` per run) and a small static frontend; sign-in uses Pollinations OAuth 2.1 + PKCE, so no API key is ever typed into or sent by the browser.
 
