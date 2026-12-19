@@ -19,9 +19,11 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 BASE = "https://gen.pollinations.ai"
@@ -34,6 +36,13 @@ CLIP_MODEL = "alibaba/wan-2.2-fast"
 
 WIDTH, HEIGHT, FPS = 1280, 720, 30
 IMG_W, IMG_H = 1344, 768  # mai-image-2.7 needs at least 768 px per side
+
+# Conservative per-call estimates (USD) used to reserve budget before a call.
+RESERVE_USD = {"plan": 0.02, "image": 0.04, "audio": 0.01, "vision": 0.015, "clip": 0.06}
+
+
+class BudgetExceeded(RuntimeError):
+    """Raised when the next paid call would pass the run cost limit."""
 
 
 def now() -> str:
@@ -52,10 +61,16 @@ def find_font() -> str:
 
 
 class Director:
-    def __init__(self, out: Path, key: str):
+    def __init__(self, out: Path, key: str, max_cost: float | None = None):
         self.out = out.resolve()
         self.key = key
+        self.max_cost = float(max_cost) if max_cost is not None else None
         self.log_path = self.out / "director.log"
+        self.events_path = self.out / "events.jsonl"
+        self.seq = 0
+        self.current_phase: str | None = None
+        self.start_total: float | None = None
+        self.last_spent: float = 0.0
         self.out.mkdir(parents=True, exist_ok=True)
         (self.out / "shots").mkdir(exist_ok=True)
         (self.out / "frames").mkdir(exist_ok=True)
@@ -65,12 +80,57 @@ class Director:
         font_src = os.environ.get("KINOPROOF_FONT") or find_font()
         shutil.copyfile(font_src, self.out / "render" / "font.ttf")
 
-    # ---------- logging ----------
+    # ---------- logging and events ----------
+    def redact(self, text: str) -> str:
+        if self.key:
+            text = text.replace(self.key, "[redacted]")
+        for raw in (str(self.out), self.out.as_posix()):
+            text = text.replace(raw, ".")
+        return re.sub(r"sk_[A-Za-z0-9_-]{8,}", "[redacted]", text)
+
+    def _clean(self, value):
+        if isinstance(value, str):
+            return self.redact(value)
+        if isinstance(value, list):
+            return [self._clean(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self._clean(v) for k, v in value.items()}
+        return value
+
+    def emit(self, event_type: str, **data) -> None:
+        """Append one public-safe event to events.jsonl (no key, no absolute paths)."""
+        self.seq += 1
+        event = {"v": 1, "seq": self.seq, "ts": now(), "type": event_type,
+                 "data": self._clean(data)}
+        with self.events_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    def rel(self, path: Path) -> str:
+        """Path relative to the run folder, with forward slashes."""
+        try:
+            return Path(path).resolve().relative_to(self.out).as_posix()
+        except ValueError:
+            return Path(path).name
+
+    @contextmanager
+    def phase(self, name: str):
+        started = time.monotonic()
+        previous = self.current_phase
+        self.current_phase = name
+        self.emit("phase.start", phase=name)
+        try:
+            yield
+        finally:
+            self.emit("phase.end", phase=name, seconds=round(time.monotonic() - started, 2))
+            self.current_phase = previous
+
     def log(self, stage: str, msg: str) -> None:
+        msg = self.redact(msg)
         line = f"{now()} [{stage}] {msg}"
         print(line, flush=True)
         with self.log_path.open("a", encoding="utf-8") as f:
             f.write(line + "\n")
+        self.emit("log.line", stage=stage, message=msg)
 
     # ---------- http ----------
     def request(self, url: str, data=None, headers=None, timeout=180):
@@ -101,6 +161,34 @@ class Director:
         except Exception as e:  # pragma: no cover
             self.log("cost", f"balance check failed: {e}")
         return {}
+
+    def _total(self, bal: dict) -> float | None:
+        total = (bal.get("accountBalance") or {}).get("total", bal.get("balance"))
+        return float(total) if isinstance(total, (int, float)) else None
+
+    def refresh_cost(self, stage: str = "cost") -> float | None:
+        """Read the balance, emit cost.update and stop the run when the limit is passed."""
+        bal = self.balance()
+        total = self._total(bal)
+        spent = None
+        if total is not None and self.start_total is not None:
+            spent = round(self.start_total - total, 6)
+            self.last_spent = max(self.last_spent, spent)
+        self.emit("cost.update", spent_usd=spent, balance_total=total, limit_usd=self.max_cost)
+        if self.max_cost is not None and spent is not None and spent > self.max_cost:
+            raise BudgetExceeded(f"cost limit reached: spent ${spent:.4f} of ${self.max_cost:.2f}")
+        return spent
+
+    def reserve_budget(self, kind: str) -> None:
+        """Stop before a paid call when the estimated charge would pass the limit."""
+        if self.max_cost is None:
+            return
+        reserve = RESERVE_USD.get(kind, 0.02)
+        if self.last_spent + reserve > self.max_cost + 1e-9:
+            raise BudgetExceeded(
+                f"cost limit reached: ${self.last_spent:.4f} spent, next {kind} needs about ${reserve:.2f}, "
+                f"limit ${self.max_cost:.2f}"
+            )
 
     # ---------- ffmpeg helpers ----------
     def run_cmd(self, args: list[str], stage: str, cwd: Path | None = None) -> None:
@@ -362,13 +450,20 @@ class Director:
     def repair(self, plan: dict, verdict: dict, media: dict[str, Path], round_no: int, seed: int) -> list[str]:
         changed = []
         issues = verdict.get("issues", [])
+        flagged = sorted({i.get("shot") for i in issues if i.get("shot")})
+        self.emit("repair.start", round=round_no, flagged=flagged)
         caption_fixed = False
         if any(i.get("kind") in ("caption", "framing") for i in issues):
             for shot in plan["shots"]:
                 words = shot["caption"].split()
                 if len(words) > 6:
+                    old_caption = shot["caption"]
                     shot["caption"] = " ".join(words[:6])
                     self.log("repair", f"round {round_no}: shortened caption of {shot['id']} to {shot['caption']!r}")
+                    self.emit("repair.prompt", round=round_no, shot=shot["id"], kind="caption",
+                              old_prompt=old_caption, new_prompt=shot["caption"],
+                              problem="caption too long")
+                    self.emit("shot.status", shot=shot["id"], status="repaired", caption=shot["caption"])
                     changed.append(f"{shot['id']}:caption")
                     caption_fixed = True
         # A reviewer can label a subject problem as a caption issue. If no caption changed,
@@ -388,14 +483,24 @@ class Director:
             self.log("repair", f"round {round_no}: regenerate {sid} because {issue.get('problem')!r}")
             self.log("repair", f"round {round_no}: old prompt={old!r}")
             self.log("repair", f"round {round_no}: new prompt={fix!r}")
+            self.emit("repair.prompt", round=round_no, shot=sid, kind="image",
+                      old_prompt=old, new_prompt=fix, problem=issue.get("problem", ""))
             try:
+                self.reserve_budget("image")
+                self.emit("shot.status", shot=sid, status="repairing")
                 new_path = self.generate_image({**shot, "image_prompt": fix}, DEFAULT_IMAGE_MODEL, seed + round_no * 97, attempt=round_no + 1)
                 shot["image_prompt"] = fix
                 shot["repair_note"] = issue.get("problem", "")
                 media[sid] = new_path
                 changed.append(f"{sid}:image")
+                self.emit("shot.media", shot=sid, kind="image", file=self.rel(new_path), bytes=new_path.stat().st_size, repaired=True)
+                self.emit("shot.status", shot=sid, status="repaired")
+                self.refresh_cost("repair")
+            except BudgetExceeded:
+                raise
             except Exception as e:
                 self.log("repair", f"round {round_no}: regeneration of {sid} failed: {e}")
+        self.emit("repair.done", round=round_no, changed=changed)
         return changed
 
     # ---------- 6. deliver ----------
@@ -450,94 +555,186 @@ class Director:
             raise SystemExit("Give --prompt or --prompt-file")
         if self.log_path.exists():
             self.log_path.unlink()
-        self.log("start", f"KinoProof run; prompt={prompt!r}")
-        bal_before = self.balance()
-        total_before = (bal_before.get("accountBalance") or {}).get("total", bal_before.get("balance"))
-        since = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        if self.events_path.exists():
+            self.events_path.unlink()
+        self.seq = 0
+        self.current_phase = None
+        self.last_spent = 0.0
+        self.emit("run.start", prompt=prompt, options={
+            "shots": args.shots, "voice": args.voice, "seed": args.seed,
+            "max_repairs": args.max_repairs, "max_cost": self.max_cost, "title": args.title,
+        })
+        try:
+            # 1. plan
+            with self.phase("plan"):
+                self.log("start", f"KinoProof run; prompt={prompt!r}")
+                bal_before = self.balance()
+                self.start_total = self._total(bal_before)
+                self.emit("cost.update", spent_usd=0.0 if self.start_total is not None else None,
+                          balance_total=self.start_total, limit_usd=self.max_cost)
+                since = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                if args.plan:
+                    plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+                    self.log("plan", f"reused plan from {args.plan}")
+                else:
+                    self.reserve_budget("plan")
+                    plan = self.make_plan(prompt, args.shots, args.title)
+                    (self.out / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
+                    self.refresh_cost("plan")
+                self.emit("plan.ready", title=plan["title"], logline=plan.get("logline", ""),
+                          style=plan.get("style", ""), shots=[
+                              {"id": s["id"], "narration": s["narration"], "caption": s["caption"],
+                               "seconds": s["seconds"]} for s in plan["shots"]
+                          ])
+                for i, shot in enumerate(plan["shots"]):
+                    self.emit("shot.status", shot=shot["id"], index=i, status="planned",
+                              narration=shot["narration"], caption=shot["caption"], planned_seconds=shot["seconds"])
 
-        # 1. plan
-        if args.plan:
-            plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
-            self.log("plan", f"reused plan from {args.plan}")
-        else:
-            plan = self.make_plan(prompt, args.shots, args.title)
-            (self.out / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
+            # 2. generate
+            media: dict[str, Path] = {}
+            voices: dict[str, Path] = {}
+            with self.phase("generate"):
+                for i, shot in enumerate(plan["shots"]):
+                    sid = shot["id"]
+                    self.emit("shot.status", shot=sid, status="image-generating", attempt=1)
+                    self.reserve_budget("image")
+                    try:
+                        media[sid] = self.generate_image(shot, args.image_model, seed=args.seed + i * 13)
+                    except BudgetExceeded:
+                        raise
+                    except Exception as e:
+                        self.log("generate", f"{sid}: primary image model failed ({e}); falling back to flux.1-schnell")
+                        self.emit("shot.status", shot=sid, status="image-generating", attempt=2, fallback=True)
+                        media[sid] = self.generate_image(shot, "black-forest-labs/flux.1-schnell", seed=args.seed + i * 13)
+                    self.emit("shot.media", shot=sid, kind="image", file=self.rel(media[sid]),
+                              bytes=media[sid].stat().st_size)
+                    self.refresh_cost("generate")
+                    self.emit("shot.status", shot=sid, status="image-ready")
+                    self.emit("shot.status", shot=sid, status="audio-generating")
+                    self.reserve_budget("audio")
+                    voices[sid] = self.generate_voice(shot, args.voice)
+                    self.emit("shot.media", shot=sid, kind="audio", file=self.rel(voices[sid]),
+                              bytes=voices[sid].stat().st_size)
+                    self.refresh_cost("generate")
+                    self.emit("shot.status", shot=sid, status="audio-ready")
 
-        # 2. generate
-        media: dict[str, Path] = {}
-        voices: dict[str, Path] = {}
-        for i, shot in enumerate(plan["shots"]):
-            try:
-                media[shot["id"]] = self.generate_image(shot, args.image_model, seed=args.seed + i * 13)
-            except Exception as e:
-                self.log("generate", f"{shot['id']}: primary image model failed ({e}); falling back to flux.1-schnell")
-                media[shot["id"]] = self.generate_image(shot, "black-forest-labs/flux.1-schnell", seed=args.seed + i * 13)
-            voices[shot["id"]] = self.generate_voice(shot, args.voice)
+                # optional paid clip path
+                if args.clip_shot:
+                    shot = next((s for s in plan["shots"] if s["id"] == args.clip_shot), None)
+                    if not shot:
+                        raise SystemExit(f"unknown shot id {args.clip_shot}")
+                    paid = (bal_before.get("accountBalance") or {}).get("paid", 0)
+                    if paid <= 0 and not args.force_clip:
+                        self.log("generate", f"clip shot {args.clip_shot} skipped: paid credit is 0 (video clips are paid-only); use --force-clip to try anyway")
+                    else:
+                        self.reserve_budget("clip")
+                        media[shot["id"]] = self.generate_clip(shot)
+                        self.emit("shot.media", shot=shot["id"], kind="clip", file=self.rel(media[shot["id"]]),
+                                  bytes=media[shot["id"]].stat().st_size)
+                        self.refresh_cost("generate")
 
-        # optional paid clip path
-        if args.clip_shot:
-            shot = next((s for s in plan["shots"] if s["id"] == args.clip_shot), None)
-            if not shot:
-                raise SystemExit(f"unknown shot id {args.clip_shot}")
-            paid = (bal_before.get("accountBalance") or {}).get("paid", 0)
-            if paid <= 0 and not args.force_clip:
-                self.log("generate", f"clip shot {args.clip_shot} skipped: paid credit is 0 (video clips are paid-only); use --force-clip to try anyway")
-            else:
-                media[shot["id"]] = self.generate_clip(shot)
+            # 3-5. edit, look, repair loop
+            final = None
+            rounds = []
+            round_no = 1
+            while True:
+                with self.phase("edit"):
+                    for shot in plan["shots"]:
+                        self.emit("shot.status", shot=shot["id"], status="composing")
+                    final = self.assemble(plan, media, voices)
+                    for shot in plan["shots"]:
+                        self.emit("shot.status", shot=shot["id"], status="composed",
+                                  render_seconds=shot.get("render_seconds"))
+                    self.emit("render.file", file="final.mp4", pass_no=round_no)
 
-        # 3-5. compose, look, repair loop
-        final = self.assemble(plan, media, voices)
-        rounds = []
-        for round_no in range(1, args.max_repairs + 2):
-            frames = self.extract_review_frames(final, plan)
-            verdict = self.review(prompt, plan, frames, round_no)
-            rounds.append({"round": round_no, "verdict": verdict})
-            if verdict["pass"]:
-                self.log("review", f"round {round_no}: vision sign-off passed")
-                break
-            if round_no == args.max_repairs + 1:
-                self.log("review", f"round {round_no}: max repair rounds reached; delivering with open warnings")
-                break
-            changed = self.repair(plan, verdict, media, round_no, args.seed)
-            if not changed:
-                self.log("repair", f"round {round_no}: no automatic repair available; stopping repair loop")
-                break
-            self.log("repair", f"round {round_no}: changed {changed}; re-rendering")
-            final = self.assemble(plan, media, voices)
+                with self.phase("look"):
+                    self.emit("review.start", round=round_no)
+                    frames = self.extract_review_frames(final, plan)
+                    at = 0.0
+                    for shot, frame in zip(plan["shots"], frames):
+                        dur = float(shot.get("render_seconds", shot["seconds"]))
+                        self.emit("review.frame", round=round_no, shot=shot["id"],
+                                  file=self.rel(frame), at_s=round(at + dur / 2.0, 2))
+                        at += dur
+                    self.emit("review.contact", round=round_no, file="frames/contact-sheet.jpg")
+                    self.reserve_budget("vision")
+                    verdict = self.review(prompt, plan, frames, round_no)
+                    self.emit("review.round", **{"round": round_no, "pass": bool(verdict["pass"]),
+                              "issues": verdict.get("issues", []), "summary": verdict.get("summary", "")})
+                    self.refresh_cost("review")
+                rounds.append({"round": round_no, "verdict": verdict})
+                if verdict["pass"]:
+                    self.log("review", f"round {round_no}: vision sign-off passed")
+                    break
+                if round_no == args.max_repairs + 1:
+                    self.log("review", f"round {round_no}: max repair rounds reached; delivering with open warnings")
+                    break
+                with self.phase("repair"):
+                    changed = self.repair(plan, verdict, media, round_no, args.seed)
+                    if not changed:
+                        self.log("repair", f"round {round_no}: no automatic repair available; stopping repair loop")
+                    else:
+                        self.log("repair", f"round {round_no}: changed {changed}; re-rendering")
+                if not changed:
+                    break
+                round_no += 1
 
-        # 6. deliver
-        check = self.check_output(final)
-        bal_after = self.balance()
-        total_after = (bal_after.get("accountBalance") or {}).get("total", bal_after.get("balance"))
-        cost_usd = None
-        if isinstance(total_before, (int, float)) and isinstance(total_after, (int, float)):
-            cost_usd = round(total_before - total_after, 6)
-        usage = self.usage_since(since)
-        media_url = None if args.skip_upload else self.upload(final)
+            # 6. deliver
+            with self.phase("deliver"):
+                check = self.check_output(final)
+                self.emit("deliver.file", file="final.mp4", **check)
+                bal_after = self.balance()
+                total_after = self._total(bal_after)
+                cost_usd = None
+                if self.start_total is not None and total_after is not None:
+                    cost_usd = round(self.start_total - total_after, 6)
+                    self.last_spent = max(self.last_spent, cost_usd)
+                self.emit("cost.update", spent_usd=cost_usd, balance_total=total_after, limit_usd=self.max_cost)
+                usage = self.usage_since(since)
+                media_url = None if args.skip_upload else self.upload(final)
+                if media_url:
+                    self.emit("deliver.media", media_url=media_url)
 
-        result = {
-            "prompt": prompt,
-            "title": plan["title"],
-            "generated_at": now(),
-            "plan": plan,
-            "models": {"plan": DEFAULT_PLAN_MODEL, "image": args.image_model, "audio": DEFAULT_AUDIO_MODEL, "vision": DEFAULT_VISION_MODEL},
-            "voice": args.voice,
-            "output": {"file": "final.mp4", **check},
-            "media_url": media_url,
-            "review_rounds": rounds,
-            "cost": {
-                "balance_before": bal_before,
-                "balance_after": bal_after,
-                "total_credits_spent_usd": cost_usd,
-                "usage_records": [
-                    {k: r.get(k) for k in ("timestamp", "type", "model", "cost_usd", "meter_source", "total_price")}
-                    for r in usage
-                ],
-            },
-        }
-        (self.out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-        self.log("done", f"final.mp4 {check['duration_s']}s cost=${cost_usd} media={media_url}")
-        return result
+                result = {
+                    "prompt": prompt,
+                    "title": plan["title"],
+                    "generated_at": now(),
+                    "plan": plan,
+                    "models": {"plan": DEFAULT_PLAN_MODEL, "image": args.image_model, "audio": DEFAULT_AUDIO_MODEL, "vision": DEFAULT_VISION_MODEL},
+                    "voice": args.voice,
+                    "output": {"file": "final.mp4", **check},
+                    "media_url": media_url,
+                    "review_rounds": rounds,
+                    "cost": {
+                        "balance_before": bal_before,
+                        "balance_after": bal_after,
+                        "total_credits_spent_usd": cost_usd,
+                        "usage_records": [
+                            {k: r.get(k) for k in ("timestamp", "type", "model", "cost_usd", "meter_source", "total_price")}
+                            for r in usage
+                        ],
+                    },
+                }
+                (self.out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+                review_pass = bool(rounds and rounds[-1]["verdict"].get("pass"))
+                warnings = [i.get("problem", "") for i in (rounds[-1]["verdict"].get("issues", []) if rounds else [])]
+            self.log("done", f"final.mp4 {check['duration_s']}s cost=${cost_usd} media={media_url}")
+            self.emit("run.done", status="done", outcome="pass" if review_pass else "warn",
+                      title=plan["title"], duration_s=check["duration_s"], cost_usd=cost_usd,
+                      media_url=media_url, review_pass=review_pass, rounds=len(rounds),
+                      warnings=warnings, video=check["video"], audio=check["audio"])
+            return result
+        except BudgetExceeded as e:
+            self.log("cost", str(e))
+            self.emit("run.error", status="failed", error="budget", message=str(e), spent_usd=self.last_spent)
+            raise
+        except KeyboardInterrupt:
+            self.emit("run.stopped", status="stopped", spent_usd=self.last_spent)
+            raise
+        except Exception as e:
+            self.log("error", f"run failed: {e}")
+            self.emit("run.error", status="failed", error="runtime", message=str(e))
+            raise
 
 
 def parse_json_block(text: str) -> dict:
@@ -598,6 +795,7 @@ def main() -> None:
     ap.add_argument("--image-model", default=DEFAULT_IMAGE_MODEL)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-repairs", type=int, default=2)
+    ap.add_argument("--max-cost", type=float, default=0.50, help="hard cost limit in USD (default 0.50)")
     ap.add_argument("--skip-upload", action="store_true")
     ap.add_argument("--clip-shot", default=None, help="replace one shot with a paid generated clip")
     ap.add_argument("--force-clip", action="store_true")
@@ -611,7 +809,7 @@ def main() -> None:
     key = os.environ.get("POLLINATIONS_API_KEY", "").strip()
     if not key:
         raise SystemExit("POLLINATIONS_API_KEY is not set. Export it in your shell; never write it to a file.")
-    Director(Path(args.out), key).run(args)
+    Director(Path(args.out), key, max_cost=args.max_cost).run(args)
 
 
 if __name__ == "__main__":

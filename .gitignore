@@ -3,3 +3,7 @@
 __pycache__/
 *.pyc
 node_modules/
+studio_runs/
+.vercel/
+
+.vercel

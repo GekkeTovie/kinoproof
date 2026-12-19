@@ -38,7 +38,19 @@ python skills/kinoproof/scripts/kinoproof.py \
   --out my-run --shots 3 --seed 71
 ```
 
-Useful flags: `--plan plan.json` (reuse an edited plan), `--shots`, `--title`, `--voice`, `--image-model`, `--max-repairs 2`, `--skip-upload`, `--estimate-clip`, `--clip-shot s2`.
+Useful flags: `--plan plan.json` (reuse an edited plan), `--shots`, `--title`, `--voice`, `--image-model`, `--max-repairs 2`, `--max-cost 0.50` (hard cost stop), `--skip-upload`, `--estimate-clip`, `--clip-shot s2`.
+
+## KinoProof Studio (live GUI and public viewer)
+
+**Live read-only gallery and viewer:** <https://kinoproof.vercel.app>
+
+KinoProof Studio is a director's room in the browser. Write a brief, pick shots, voice, seed, repairs and a hard cost limit, then watch the run: a live storyboard whose cards fill in as images arrive, the Plan → Generate → Edit → Look → Repair → Deliver phase bar with timings, the vision review with pass/fail checks and the repair prompt changes, the director log, the cost meter, and the final cut with ffprobe specs. Every run gets a public read-only viewer link that works without an account. The studio is stdlib-only Python plus an SSE event stream (`events.jsonl` per run) and a small static frontend; sign-in uses Pollinations OAuth 2.1 + PKCE, so no API key is ever typed into or sent by the browser.
+
+```bash
+python studio/server.py --port 8787   # requires FFmpeg on PATH, or FFMPEG_BIN/FFPROBE_BIN
+```
+
+See [`docs/studio.md`](docs/studio.md) for the OAuth flow, event contract, SSE choice, security model and Vercel setup. The long FFmpeg director runs locally or on a VPS; the Vercel site hosts the read-only gallery, replays and viewer pages, loaded from `web/` with `vercel.json`.
 
 ## Use the hosted Pollinations code agent
 
