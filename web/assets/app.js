@@ -1101,11 +1101,13 @@
     }
   }
 
+  const PUBLIC_STUDIO_URL = 'https://kinoproof.185.228.82.238.nip.io';
+
   async function renderStaticHome() {
     $('#main').innerHTML = '<div class="shell"><div class="page-head"><h1>A proof-gated video director.</h1>' +
-      '<p>This hosted copy is the read-only gallery and viewer. Watch finished runs and replays here; to direct a new run, start the studio server from the repository.</p></div>' +
-      '<div class="notice"><p>The full director needs long FFmpeg jobs, so it runs as a small Python server next to the pipeline. Start it with <code>python studio/server.py</code>, then open it on this computer and sign in with Pollinations. Viewer links stay public and need no account.</p>' +
-      '<div class="notice__actions btn-row"><a class="btn btn--primary" href="/runs" data-link>Open the runs gallery</a><a class="btn btn--ghost" href="https://github.com/GekkeTovie/kinoproof" rel="noopener">Read the setup</a></div></div>' +
+      '<p>This hosted copy is the read-only gallery and viewer. Watch finished runs and replays here, or open the live studio to direct, edit and publish a new cut.</p></div>' +
+      '<div class="notice"><p>The live director runs as a long-lived Python service with FFmpeg, beyond the serverless time limit of this gallery. Open the studio, sign in with Pollinations, start a run, edit the cut sheet into a new version and publish the approved cut here. Viewer links stay public and need no account.</p>' +
+      '<div class="notice__actions btn-row"><a class="btn btn--primary" href="' + PUBLIC_STUDIO_URL + '">Open the live studio</a><a class="btn" href="/runs" data-link>Open the runs gallery</a><a class="btn btn--ghost" href="https://github.com/GekkeTovie/kinoproof" rel="noopener">Read the setup</a></div></div>' +
       '<div class="page-head" style="margin-top:36px"><h2 style="font-family:var(--font-display);font-size:1.7rem">Recorded cuts</h2></div>' +
       '<div id="runs-list"><p class="round-empty">Loading runs…</p></div></div>' + footHtml();
     const host = $('#runs-list');

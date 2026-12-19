@@ -3,6 +3,7 @@
 KinoProof Studio is a browser front end for the pipeline in `skills/kinoproof/scripts/kinoproof.py`. It shows a run while it happens: the call sheet, the live storyboard, the six production phases, the vision review, the repair prompt changes, the director log, the cost meter and the final cut. Every run also has a public read-only viewer link that needs no account.
 
 - Live read-only gallery and viewer (Vercel): <https://kinoproof.vercel.app>
+- Public live studio (VPS behind Caddy, HTTPS): <https://kinoproof.185.228.82.238.nip.io>
 - Source: <https://github.com/GekkeTovie/kinoproof>
 
 ## What runs where
@@ -10,7 +11,7 @@ KinoProof Studio is a browser front end for the pipeline in `skills/kinoproof/sc
 | Part | Where | Notes |
 | --- | --- | --- |
 | Static frontend, example gallery, public viewer for the example runs | Vercel (`web/` + `vercel.json`) | `vercel deploy --prod` works without a build step. `/runs`, `/studio` and `/v/<token>` rewrite to `index.html`. |
-| Live director (start, stop, queue, SSE, real pipeline runs) | Local machine or a VPS with Python 3.10+ and FFmpeg | A run takes 20 s to several minutes of FFmpeg and paid API calls. That does not fit the Vercel function time limit, so the director is a separate long-lived process. |
+| Live director (start, stop, queue, SSE, real pipeline runs) | VPS `tovie.it.com` (systemd user service `kinoproof-studio`, 127.0.0.1:8910) or a local machine | A run takes 20 s to several minutes of FFmpeg and paid API calls. That does not fit the Vercel function time limit, so the director is a separate long-lived Python process behind Caddy. |
 | Live viewer during a run | Same studio server (`/v/<token>`) | Read-only, no account, same SSE stream as the director view. |
 | Gallery of a live run | `studio_runs/<id>/` | Saved on the studio machine; copy it into `examples/` and rerun `python studio/build_static.py` to publish it on the static site. |
 
@@ -78,10 +79,56 @@ Run that after changing the examples, then commit `web/data/runs/` and deploy (`
 
 For a live run shared with friends, keep the studio running on the machine or VPS and send the `/v/<token>` link from the run header (or run behind a tunnel with `STUDIO_PUBLIC_URL`). The Vercel site cannot run FFmpeg jobs or accept director logins because serverless functions time out and the studio server is a long-lived stdlib HTTP server.
 
+## Public studio on the VPS
+
+- URL: <https://kinoproof.185.228.82.238.nip.io> (nip.io points at the VPS IP; HTTPS certificate by Caddy).
+- Code: `/home/tovieit/sites/kinoproof` (git clone of `main`).
+- Service: systemd user unit `~/.config/systemd/user/kinoproof-studio.service`, `Restart=always`, enabled at login (linger is on). It runs `python3 studio/server.py --host 127.0.0.1 --port 8910` with `EnvironmentFile=/home/tovieit/apps/kinoproof/studio.env` (mode 600). Log: `/home/tovieit/apps/kinoproof/studio.log`.
+- Store: `/home/tovieit/apps/kinoproof/store` (runs, `quota.json`, `imported.json`).
+- Caddy: site block appended to `/home/tovieit/apps/caddy/Caddyfile` with `reverse_proxy 127.0.0.1:8910` and `flush_interval -1` for SSE; a timestamped `Caddyfile.bak-kinoproof-*` backup is next to it. Reload with `caddy reload --config /home/tovieit/apps/caddy/Caddyfile`.
+- Health: `GET /api/health` returns `{"ok": true, "mode": "runner", "provider": "live"}`; `GET /api/config` shows the limits.
+- Update: `cd /home/tovieit/sites/kinoproof && git pull --ff-only`, then `systemctl --user restart kinoproof-studio`.
+- Sign-in uses Pollinations OAuth without an App Key for now (the consent page shows the host name). Set `POLLINATIONS_APP_KEY=pk_...` in the env file to show the app name; the redirect URI is `https://kinoproof.185.228.82.238.nip.io/api/auth/callback`.
+- To make **Publish to gallery** push from the VPS, set `GITHUB_TOKEN` (fine-grained token with contents write on `GekkeTovie/kinoproof`) in the env file, or `VERCEL_DEPLOY_HOOK` if a hook should run after the push. Without it, publish still copies the run to `examples/`, rebuilds `web/data/runs/` and commits, but the push fails and the site does not update until you push from a machine with git credentials.
+
+## Edit a cut into a new version
+
+A finished run shows **Edit and re-render**. The studio loads the cut plan (`GET /api/runs/<id>/plan`, owner only) and shows the title, cost limit and per-shot caption, narration, seconds and image prompt. Saving posts to `POST /api/runs/<id>/edit`:
+
+- The server validates every field (caption 80, narration 300, image prompt 8-1000, seconds 1-10, cost limit $0.05-0.50) and writes `plan.json` into a new run folder.
+- The new run gets a new id and viewer token, `parent_id`, `root_id` and `version = parent + 1`. Version 1 stays untouched with its own media, events and link.
+- The pipeline runs with `--plan plan.json` and the same cost limit (`--max-cost`), so a new version can never spend more than the hard limit. The daily quota counts the new version as a run.
+- Viewer links of the same lineage show version chips (Version 1, Version 2, ...). Example runs that were published to `examples/` keep one token on the studio and on Vercel.
+
+## Publish to the gallery
+
+A finished run with a passed vision review shows **Publish to gallery** (`POST /api/runs/<id>/publish`, owner only). The server calls `studio/publish.py`, which:
+
+1. Copies the public files to `examples/run-NN-slug/`: `plan.json`, `events.jsonl`, `shots/`, `frames/`, `final.mp4`, `result.json`, logs, review JSON and a public `meta.json` with the same viewer token. Keys and machine paths are scrubbed.
+2. Rebuilds `web/data/runs/` with `build_static_runs` (real `events.jsonl` when present, synthesized events for the two older runs).
+3. Stages those paths and commits as `GekkeTovie` (`Publish "<title>" to the gallery`), then pushes to `origin main` (or with `GITHUB_TOKEN`) so the Vercel Git integration deploys. `VERCEL_DEPLOY_HOOK` is optional.
+4. Marks the run with `example_id` and `published_url`; a second click returns "already in the gallery".
+
+If the push has no credentials, the endpoint still returns `ok: true` with `pushed: false` and a clear message. Dawn Crossing (`examples/run-03-dawn-crossing`, viewer `/v/WERB0r4EJobWlbFJVctS0PSjNx-DOu8w`) was published this way and is live on Vercel.
+
+## Limits, queue and retention
+
+Environment variables on the VPS env file (defaults in brackets):
+
+- `STUDIO_MAX_RUNS_PER_DAY` [6] and `STUDIO_DAILY_COST_USD` [1.00]: per Pollinations account (hashed user key), reset at 00:00 UTC. The run's own hard stop stays `--max-cost` ($0.05-$0.50, default $0.25).
+- `STUDIO_MAX_QUEUE` [8]: bounded wait list. One active run per signed-in visitor; one worker.
+- Rate limits: 240/min general API, 6 submissions per hour per IP (new runs and edits), 20 sign-in starts per minute per IP. Behind Caddy the client IP comes from `X-Forwarded-For`.
+- Queue persistence: `meta.json` and `events.jsonl` are written per run. After a restart, queued runs are put back on the queue; a run that was mid-flight is marked failed with a clear `run.error` (no silent spend).
+- Retention: `STUDIO_RETENTION_DAYS` [14] and `STUDIO_RETENTION_MAX_RUNS` [100] prune old, finished, unpublished studio runs (folders are deleted). Published examples are never pruned.
+
+## Stub provider for tests
+
+`STUDIO_FAKE_PROVIDER=1` (or `--fake-provider`) switches the worker to `studio/fake_pipeline.py`. It writes the same files and event types as the real director without any Pollinations call, so the whole HTTP chain (sign-in gate, queue, SSE, reconnect, edit version, publish) can be tested end-to-end offline. It is refused together with `--dev-login` on a public HTTPS URL; the production VPS service runs `provider: live`.
+
 ## Tests
 
 ```bash
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
-`tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests and stop.
+17 tests. `tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests, stop, the fake-provider run, edit versions, publish to a temporary git repo, quota, rate limit, queue restart and retention.

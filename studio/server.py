@@ -279,11 +279,26 @@ class Studio:
             if not (folder / "plan.json").exists():
                 continue
             run_id = f"example-{folder.name}"
-            data = synthesize_events(folder)
+            public_meta = read_json(folder / "meta.json", {}) or {}
+            real_events = None
+            try:
+                from .examples import load_studio_events
+            except ImportError:
+                from examples import load_studio_events
+            real_events = load_studio_events(folder)
+            if real_events:
+                data = {"meta": dict(public_meta) if isinstance(public_meta, dict) else {}, "events": real_events}
+            else:
+                data = synthesize_events(folder)
             meta = data["meta"]
-            view_token = state.get(run_id)
+            if not meta.get("title") and real_events:
+                meta.update({"title": folder.name, "prompt": "", "status": "done", "outcome": "pass"})
+            # Prefer the published viewer token so /v/<token> is the same on the studio and Vercel.
+            preferred = public_meta.get("view_token") if isinstance(public_meta, dict) else None
+            view_token = preferred or state.get(run_id)
             if not view_token:
                 view_token = secrets.token_urlsafe(18)
+            if state.get(run_id) != view_token:
                 state[run_id] = view_token
                 changed = True
             work = self.store / "imported" / run_id
