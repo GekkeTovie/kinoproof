@@ -574,6 +574,7 @@ class GalleryHttpTest(unittest.TestCase):
         self.assertEqual(len(raw), 200)
         self.assertIn("video/mp4", headers.get("Content-Type", ""))
         self.assertIn("bytes", headers.get("Accept-Ranges", ""))
+        self.assertIn("no-store", headers.get("Cache-Control", ""))
         status, headers, raw = self.request("/gallery/media/run-01-test/final.mp4", headers={"Range": "bytes=0-9"})
         self.assertEqual(status, 206)
         self.assertEqual(raw, b"0123456789")

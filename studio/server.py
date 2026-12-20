@@ -1184,7 +1184,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         if content_range:
             self.send_header("Content-Range", content_range)
-        self.send_header("Cache-Control", "public, max-age=300")
+        # Never let the Vercel edge cache a partial (Range) response under the full URL.
+        self.send_header("Cache-Control", "private, no-store")
         self._security_headers(ctype)
         self.end_headers()
         if is_head or length <= 0:
