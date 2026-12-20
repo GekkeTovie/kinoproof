@@ -1,4 +1,5 @@
 import json
+import os
 import stat
 import sys
 import tarfile
@@ -46,7 +47,8 @@ class BackupTest(unittest.TestCase):
             res = backup.make_backup(store, out, configs=[str(cfg)], stamp="20261220-000001", keep=2)
             archive = Path(res["archive"])
             self.assertTrue(archive.exists())
-            self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o600)
+            if os.name != "nt":  # Windows chmod only toggles the read-only bit
+                self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o600)
             with tarfile.open(archive, "r:gz") as tar:
                 names = tar.getnames()
             self.assertTrue(any(n.endswith("store/run-1/meta.json") for n in names))
