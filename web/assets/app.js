@@ -797,7 +797,7 @@
         app.view.meta.published = true; app.view.meta.example_id = data.example_id;
         app.view.meta.published_url = data.view_url;
       }
-      app.publishNotice = data.pushed ? 'Published to the gallery and pushed for deploy.' : (data.message || 'Published to the gallery.');
+      app.publishNotice = data.message || (data.already_published ? 'This run is already in the gallery.' : 'Published to the gallery.');
       renderStageOnly(); announce('Published to the gallery.');
     } catch (err) {
       app.publishBusy = false;
@@ -983,7 +983,12 @@
         stageAfterRender();
         if (new URLSearchParams(location.search).get('replay') === '1') startReplay(app.events);
       } else {
-        const data = await api('/data/runs/' + encodeURIComponent(token) + '.json');
+        let data;
+        try { data = await api('/data/runs/' + encodeURIComponent(token) + '.json'); }
+        catch (err) {
+          if (err.status !== 404) throw err;
+          data = await api('/gallery-data/' + encodeURIComponent(token) + '.json');
+        }
         cleanupRun();
         app.meta = normalizeMeta(data.meta); app.view = createView(app.meta); app.source = 'viewer'; app.live = false;
         app.events = Array.isArray(data.events) ? data.events.slice() : [];
@@ -1081,9 +1086,22 @@
     return '<div class="runs-grid">' + rows.map(runCardHtml).join('') + '</div>';
   }
 
+  // The static site reads its built-in runs from /data/runs and merges the S3 gallery
+  // (served through /gallery-data). When the storage or its route is down, the built-in
+  // list stays available.
   async function loadRuns() {
     if (app.mode === 'runner') { const data = await api('/api/runs'); return data.runs || []; }
-    const data = await api('/data/runs/index.json'); return data.runs || [];
+    let base = [];
+    try { const data = await api('/data/runs/index.json'); base = data.runs || []; } catch (err) { base = []; }
+    try {
+      const data = await api('/gallery-data/index.json');
+      const extra = Array.isArray(data.runs) ? data.runs : [];
+      const byId = new Map(base.map((r) => [r.id, r]));
+      extra.forEach((r) => { if (r && r.id) byId.set(r.id, r); });
+      const rows = Array.from(byId.values());
+      rows.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(b.id || '').localeCompare(String(a.id || '')));
+      return rows;
+    } catch (err) { return base; }
   }
 
   async function renderRunsRoute() {

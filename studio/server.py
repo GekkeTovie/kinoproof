@@ -45,9 +45,11 @@ from pathlib import Path
 try:
     from .examples import TERMINAL_EVENTS, synthesize_events
     from .publish import publish_run as publish_example
+    from .s3_store import GalleryStore, StoreError, content_type_for
 except ImportError:  # run as a script: python studio/server.py
     from examples import TERMINAL_EVENTS, synthesize_events
     from publish import publish_run as publish_example
+    from s3_store import GalleryStore, StoreError, content_type_for
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = ROOT / "web"
@@ -197,8 +199,7 @@ class Studio:
                  fake_provider: bool = False, max_runs_per_day: int = 6, daily_cost_budget: float = 1.00,
                  retention_days: int = 14, retention_max_runs: int = 100,
                  rate_limit_per_min: int = 240, submit_per_hour: int = 6, login_per_min: int = 20,
-                 repo_root: Path | None = None, github_token: str | None = None, deploy_hook: str | None = None,
-                 base_path: str | None = None):
+                 repo_root: Path | None = None, gallery_store=None, base_path: str | None = None):
         self.store = Path(store or (ROOT / "studio_runs")).resolve()
         self.store.mkdir(parents=True, exist_ok=True)
         self.examples_dir = Path(examples_dir or EXAMPLES_DIR)
@@ -224,8 +225,7 @@ class Studio:
         self.submit_per_hour = max(1, int(submit_per_hour))
         self.login_per_min = max(1, int(login_per_min))
         self.repo_root = Path(repo_root) if repo_root else ROOT
-        self.github_token = (github_token or "").strip() or None
-        self.deploy_hook = (deploy_hook or "").strip() or None
+        self.gallery_store = gallery_store if gallery_store is not None else GalleryStore()
         self.quota_path = self.store / "quota.json"
         self.rate_buckets: dict[str, list[float]] = {}
         self.quota_lock = threading.RLock()
@@ -801,8 +801,9 @@ class Studio:
                     "view_url": run.meta.get("published_url") or f"/v/{run.view_token}",
                     "gallery_url": "/runs", "message": "This run is already in the gallery."}
         try:
-            result = publish_example(run.work, run.meta, repo_root=self.repo_root, push=True,
-                                     github_token=self.github_token, deploy_hook=self.deploy_hook)
+            result = publish_example(run.work, run.meta, store=self.gallery_store)
+        except StoreError as exc:
+            raise ApiError(502, "publish_failed", scrub_text(f"Publishing failed: {exc}", run.work))
         except Exception as exc:  # noqa: BLE001
             raise ApiError(502, "publish_failed", scrub_text(f"Publishing failed: {exc}", run.work))
         with self.lock:
@@ -1117,6 +1118,97 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise ApiError(400, "invalid_request", "Request body must be valid JSON.")
 
+    def _serve_gallery(self, path: str) -> None:
+        store = self.server.studio.gallery_store
+        if not store.configured():
+            raise ApiError(503, "gallery_unavailable", "The gallery storage is not configured.")
+        is_head = self.command == "HEAD"
+        if path == "/gallery/data/runs/index.json" or re.fullmatch(r"/gallery/data/runs/[A-Za-z0-9_-]+\.json", path):
+            key = path.lstrip("/")
+            try:
+                data = store.get_bytes(key)
+            except KeyError:
+                raise ApiError(404, "not_found", "Not found.")
+            except StoreError:
+                raise ApiError(503, "gallery_unavailable", "The gallery storage is not reachable right now.")
+            self._send_bytes(200, b"" if is_head else data, "application/json; charset=utf-8", cache="no-store")
+            return
+        m = re.fullmatch(r"/gallery/media/([A-Za-z0-9_-]+)/(.+)", path)
+        if not m:
+            raise ApiError(404, "not_found", "Not found.")
+        example_id, rel = m.group(1), m.group(2)
+        if "\\" in rel or any(part in ("..", ".", "") for part in rel.split("/")):
+            raise ApiError(404, "not_found", "File not found.")
+        if Path(rel).suffix.lower() not in MEDIA_EXTENSIONS:
+            raise ApiError(404, "not_found", "File not found.")
+        key = f"gallery/media/{example_id}/{rel}"
+        try:
+            info = store.stat(key)
+        except KeyError:
+            raise ApiError(404, "not_found", "File not found.")
+        except StoreError:
+            raise ApiError(503, "gallery_unavailable", "The gallery storage is not reachable right now.")
+        size = int(info.get("size") or 0)
+        ctype = info.get("content_type") or content_type_for(key)
+        start, end = 0, size - 1
+        status = 200
+        content_range = None
+        range_header = self.headers.get("Range")
+        if range_header:
+            mm = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+            valid = bool(mm and (mm.group(1) or mm.group(2)))
+            if valid:
+                if mm.group(1):
+                    start = int(mm.group(1))
+                    end = int(mm.group(2)) if mm.group(2) else size - 1
+                else:
+                    length = int(mm.group(2))
+                    start = max(0, size - length)
+                    end = size - 1
+                end = min(end, size - 1)
+                valid = size > 0 and 0 <= start <= end < size
+            if not valid:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self._security_headers("text/plain")
+                self.end_headers()
+                return
+            status = 206
+            content_range = f"bytes {start}-{end}/{size}"
+        length = (end - start + 1) if size > 0 else 0
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if content_range:
+            self.send_header("Content-Range", content_range)
+        self.send_header("Cache-Control", "public, max-age=300")
+        self._security_headers(ctype)
+        self.end_headers()
+        if is_head or length <= 0:
+            return
+        try:
+            body = store.open_range(key, start, end)
+        except (KeyError, StoreError):
+            return
+        remaining = length
+        try:
+            while remaining > 0:
+                chunk = body.read(min(65536, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    return
+                remaining -= len(chunk)
+        finally:
+            try:
+                body.close()
+            except Exception:
+                pass
+
     def _serve_file(self, path: Path, *, cache: str = "no-cache", content_type: str | None = None) -> None:
         if not path.is_file():
             raise ApiError(404, "not_found", "File not found.")
@@ -1225,7 +1317,11 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/api/health":
             self._send_json(200, {"ok": True, "mode": "runner", "auth": "pollinations-oauth",
                                   "service": "kinoproof-studio", "provider": "stub" if studio.fake_provider else "live",
+                                  "gallery": "s3" if studio.gallery_store.configured() else "off",
                                   "base_path": studio.base_path, "time": now_iso()})
+            return
+        if method == "GET" and path.startswith("/gallery/"):
+            self._serve_gallery(path)
             return
         if method == "GET" and path == "/api/config":
             self._send_json(200, {
@@ -1496,8 +1592,7 @@ def main() -> None:
                     fake_provider=args.fake_provider, max_runs_per_day=args.max_runs_per_day,
                     daily_cost_budget=args.daily_cost_usd, retention_days=args.retention_days,
                     retention_max_runs=args.retention_max_runs, max_queue=args.max_queue,
-                    repo_root=Path(args.repo_root), github_token=os.environ.get("GITHUB_TOKEN"),
-                    deploy_hook=os.environ.get("VERCEL_DEPLOY_HOOK"),
+                    repo_root=Path(args.repo_root),
                     base_path=os.environ.get("STUDIO_BASE_PATH") or None)
     server = StudioHTTPServer((args.host, args.port), Handler)
     server.studio = studio
@@ -1511,6 +1606,7 @@ def main() -> None:
     print(f"  sign-in: Pollinations OAuth 2.1 + PKCE (app key: {'set' if studio.app_key else 'not set'})", flush=True)
     print(f"  redirect URI: {redirect}", flush=True)
     print(f"  FFmpeg: {'found' if ffmpeg else 'NOT FOUND (set FFMPEG_BIN and FFPROBE_BIN)'}", flush=True)
+    print(f"  gallery: {'S3' if studio.gallery_store.configured() else 'not configured'}", flush=True)
     print(f"  runs loaded: {len(studio.runs)}", flush=True)
     if args.dev_login:
         print("  dev login: ON (loopback test session only)", flush=True)

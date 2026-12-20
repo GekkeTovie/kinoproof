@@ -5,6 +5,8 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
+    { "source": "/gallery-data/:path*", "destination": "https://kinoproof-origin.185.228.82.238.nip.io/gallery/data/runs/:path*" },
+    { "source": "/gallery-media/:path*", "destination": "https://kinoproof-origin.185.228.82.238.nip.io/gallery/media/:path*" },
     { "source": "/studio", "destination": "https://kinoproof-origin.185.228.82.238.nip.io/" },
     { "source": "/studio/:path*", "destination": "https://kinoproof-origin.185.228.82.238.nip.io/:path*" },
     { "source": "/runs", "destination": "/index" },

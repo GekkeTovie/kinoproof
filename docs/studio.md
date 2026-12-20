@@ -10,12 +10,13 @@ KinoProof Studio is a browser front end for the pipeline in `skills/kinoproof/sc
 
 | Part | Where | Notes |
 | --- | --- | --- |
-| Static frontend, example gallery, public viewer for the example runs | Vercel (`web/` + `vercel.json`) | `vercel deploy --prod` works without a build step. `/runs`, `/studio` and `/v/<token>` rewrite to `index.html`. |
+| Static frontend, built-in fallback gallery, public viewer | Vercel (`web/` + `vercel.json`) | `vercel deploy --prod` works without a build step. `/runs`, `/studio` and `/v/<token>` rewrite to `index.html`. `/gallery-data/*` and `/gallery-media/*` rewrite to the VPS gallery routes. |
+| Published gallery data and media | NUC MinIO bucket `kinoproof-gallery` (`social-rejects-storage-minio-1`, tailnet `100.64.0.6:9100`), read by the studio server through a reverse SSH tunnel to VPS `127.0.0.1:19100` | Publishing uploads files straight to the bucket. No git commit, push or GitHub token is needed. |
 | Live director (start, stop, queue, SSE, real pipeline runs) | VPS `tovie.it.com` (systemd user service `kinoproof-studio`, 127.0.0.1:8910), exposed at `https://kinoproof.vercel.app/studio` through a Vercel rewrite to `kinoproof-origin.185.228.82.238.nip.io` | A run takes 20 s to several minutes of FFmpeg and paid API calls. That does not fit the Vercel function time limit, so the director is a separate long-lived Python process behind Caddy. |
 | Live viewer during a run | Same studio server (`/v/<token>`) | Read-only, no account, same SSE stream as the director view. |
-| Gallery of a live run | `studio_runs/<id>/` | Saved on the studio machine; copy it into `examples/` and rerun `python studio/build_static.py` to publish it on the static site. |
+| Gallery of a live run | `studio_runs/<id>/` until published; then the S3 bucket | A finished, approved run is published with **Publish to gallery**; it appears on `/runs` and `/v/<token>` through the VPS gallery routes. |
 
-No Pollinations key exists on the Vercel site. The static site only contains public example data, fonts, the UI and the example media URLs (raw.githubusercontent.com).
+No Pollinations key exists on the Vercel site. The static site contains the UI, fonts and the built-in fallback runs (`web/data/runs/`, media from raw.githubusercontent.com). Published runs come from the S3 bucket through the VPS; when that route or the NUC is down, the gallery falls back to the built-in list and the old Dawn Crossing viewer keeps working.
 
 ## Start the studio locally
 
@@ -44,7 +45,7 @@ The pre-review on #23646 asked to replace API-key entry with Pollinations sign-i
 - The studio keeps the token and the session id in server memory only, behind an `HttpOnly; SameSite=Lax` cookie named `kp_session` (Secure when the request is HTTPS). It never reaches the browser UI, events, logs or repository. Only the pipeline child process receives it, as `POLLINATIONS_API_KEY` in its environment.
 - The consent page can sign the user in with GitHub or Google, or with a Vercel-hosted Pollinations account if present. The redirect URI must match the studio's `/api/auth/callback` exactly; set `STUDIO_PUBLIC_URL` for a public host.
 
-For a permanent public studio, create an App Key at Pollinations with redirect URI `https://<your-host>/api/auth/callback` and set `POLLINATIONS_APP_KEY=pk_...`.
+For a permanent public studio, create an App Key at Pollinations with redirect URI `https://kinoproof.vercel.app/studio/api/auth/callback` and set `POLLINATIONS_APP_KEY=pk_...`.
 
 ## Event stream and SSE
 
@@ -75,7 +76,7 @@ SSE was chosen over WebSocket because updates only go from server to browser: th
 python studio/build_static.py
 ```
 
-Run that after changing the examples, then commit `web/data/runs/` and deploy (`vercel deploy --prod` or the Git integration on `main`). The static site detects that `/api/health` is absent and runs in read-only mode: the home page explains that the full director runs from the repository, the runs gallery and `/v/<token>` work, and media loads from `raw.githubusercontent.com`.
+Run that after changing the built-in examples, then commit `web/data/runs/` and deploy (`vercel deploy --prod` or the Git integration on `main`). In normal use the published gallery comes from S3: `vercel.json` rewrites `/gallery-data/:path*` to the VPS `/gallery/data/runs/:path*` and `/gallery-media/:path*` to `/gallery/media/:path*`. The static site merges the built-in list with the S3 index (S3 wins on the same id) and loads `/v/<token>` first from `web/data/runs/<token>.json`, then from `/gallery-data/<token>.json`. If the gallery route or the NUC is unavailable, the built-in list and its viewers still load.
 
 For a live run shared with friends, keep the studio running on the machine or VPS and send the `/v/<token>` link from the run header (or run behind a tunnel with `STUDIO_PUBLIC_URL`). The Vercel site cannot run FFmpeg jobs or accept director logins because serverless functions time out and the studio server is a long-lived stdlib HTTP server.
 
@@ -91,7 +92,7 @@ For a live run shared with friends, keep the studio running on the machine or VP
 - Update: `cd /home/tovieit/sites/kinoproof && git pull --ff-only`, then `systemctl --user restart kinoproof-studio`.
 - `STUDIO_PUBLIC_URL=https://kinoproof.vercel.app/studio`; the base path `/studio` is derived from it (or set `STUDIO_BASE_PATH`). The studio then prefixes its HTML asset URLs, redirects, SSE/API URLs and cookie path (`Path=/studio`) with that prefix. The OAuth redirect URI is `https://kinoproof.vercel.app/studio/api/auth/callback`.
 - Sign-in uses Pollinations OAuth without an App Key for now (the consent page shows the host name). Set `POLLINATIONS_APP_KEY=pk_...` in the env file to show the app name.
-- To make **Publish to gallery** push from the VPS, set `GITHUB_TOKEN` (fine-grained token with contents write on `GekkeTovie/kinoproof`) in the env file, or `VERCEL_DEPLOY_HOOK` if a hook should run after the push. Without it, publish still copies the run to `examples/`, rebuilds `web/data/runs/` and commits, but the push fails and the site does not update until you push from a machine with git credentials.
+- Gallery storage: `/home/tovieit/apps/kinoproof/gallery.env` (mode 600, loaded with a second `EnvironmentFile` in the systemd unit) holds `STUDIO_S3_ENDPOINT=http://127.0.0.1:19100`, `STUDIO_S3_BUCKET=kinoproof-gallery`, `STUDIO_S3_REGION`, `STUDIO_S3_ACCESS_KEY` and `STUDIO_S3_SECRET_KEY` (a MinIO user `kinoproof-gallery` with read/write/delete only in that bucket). On the NUC the user unit `kp-s3-tunnel.service` forwards MinIO `127.0.0.1:9100` to VPS `127.0.0.1:19100` over the existing reverse-tunnel key (its VPS authorized_keys line has `permitlisten="127.0.0.1:19100"`). No GitHub token is needed for publishing.
 
 ## Vercel subpath proxy
 
@@ -106,16 +107,17 @@ A finished run shows **Edit and re-render**. The studio loads the cut plan (`GET
 - The pipeline runs with `--plan plan.json` and the same cost limit (`--max-cost`), so a new version can never spend more than the hard limit. The daily quota counts the new version as a run.
 - Viewer links of the same lineage show version chips (Version 1, Version 2, ...). Example runs that were published to `examples/` keep one token on the studio and on Vercel.
 
-## Publish to the gallery
+## Publish to the gallery (S3 on the NUC)
 
-A finished run with a passed vision review shows **Publish to gallery** (`POST /api/runs/<id>/publish`, owner only). The server calls `studio/publish.py`, which:
+A finished run with a passed vision review shows **Publish to gallery** (`POST /api/runs/<id>/publish`, owner only). The server calls `studio/publish.py`, which uploads straight to the MinIO bucket through `studio/s3_store.py`:
 
-1. Copies the public files to `examples/run-NN-slug/`: `plan.json`, `events.jsonl`, `shots/`, `frames/`, `final.mp4`, `result.json`, logs, review JSON and a public `meta.json` with the same viewer token. Keys and machine paths are scrubbed.
-2. Rebuilds `web/data/runs/` with `build_static_runs` (real `events.jsonl` when present, synthesized events for the two older runs).
-3. Stages those paths and commits as `GekkeTovie` (`Publish "<title>" to the gallery`), then pushes to `origin main` (or with `GITHUB_TOKEN`) so the Vercel Git integration deploys. `VERCEL_DEPLOY_HOOK` is optional.
-4. Marks the run with `example_id` and `published_url`; a second click returns "already in the gallery".
+1. Stages the public files of the run: `plan.json`, `events.jsonl`, `shots/`, `frames/`, `final.mp4`, `result.json`, logs, review JSON and a public `meta.json`. Keys and machine paths are scrubbed.
+2. Uploads them to `gallery/media/<example_id>/...`, writes the viewer payload to `gallery/data/runs/<token>.json`, the run row to `gallery/runs/<example_id>.json` and rebuilds `gallery/data/runs/index.json` from all rows.
+3. No git commit, push or GitHub token is involved. A Vercel rewrite serves the bucket through the VPS at `/gallery-data/*` and `/gallery-media/*` (Range 200/206 supported by the studio server).
+4. Marks the run with `example_id` and `published_url`; a second click returns "already in the gallery". Publishing the same run again reuses the same id and token, so it never duplicates an entry. Each edited version is its own run and gets its own entry; older versions stay in the bucket and in the index.
+5. If the storage is unreachable, the endpoint returns a clean `502 publish_failed` and the run stays unpublished; gallery routes return `503 gallery_unavailable` and the static site falls back to its built-in runs.
 
-If the push has no credentials, the endpoint still returns `ok: true` with `pushed: false` and a clear message. Dawn Crossing (`examples/run-03-dawn-crossing`, viewer `/v/WERB0r4EJobWlbFJVctS0PSjNx-DOu8w`) was published this way and is live on Vercel.
+Existing runs were uploaded with `python studio/publish.py --backfill` (same viewer tokens); the built-in `examples/` and `web/data/runs/` remain as the static fallback and Dawn Crossing (`/v/WERB0r4EJobWlbFJVctS0PSjNx-DOu8w`) is in both.
 
 ## Limits, queue and retention
 
@@ -137,4 +139,4 @@ Environment variables on the VPS env file (defaults in brackets):
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
-18 tests. `tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests, stop, the fake-provider run, edit versions, publish to a temporary git repo, quota, rate limit, queue restart, retention and the `/studio` base path (asset URLs, cookie path, redirects, OAuth redirect URI).
+20 tests. `tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests, stop, the fake-provider run, edit versions, S3 publish with idempotency and version preservation, the gallery routes (index, viewer payload, media Range 200/206/416, path checks, 503 fallback and credential scrubbing), quota, rate limit, queue restart, retention and the `/studio` base path (asset URLs, cookie path, redirects, OAuth redirect URI).

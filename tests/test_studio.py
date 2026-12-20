@@ -21,9 +21,61 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from studio import examples, server  # noqa: E402
+from studio import examples, publish, server  # noqa: E402
+from studio.s3_store import GalleryStore, StoreError  # noqa: E402
 
 KEY = "sk_dev_secret_1234567890abcdef"
+
+
+class FakeGalleryStore:
+    """In-memory stand-in for the S3 gallery store."""
+
+    def __init__(self):
+        self.objects: dict[str, tuple[bytes, str]] = {}
+        self.fail = False
+
+    def configured(self):
+        return True
+
+    def _check(self):
+        if self.fail:
+            raise StoreError("Gallery storage error: ConnectTimeoutError: endpoint unreachable")
+
+    def put_bytes(self, key, data, content_type=None):
+        self._check()
+        self.objects[key] = (bytes(data), content_type or "application/octet-stream")
+
+    def put_file(self, key, path, content_type=None):
+        self._check()
+        self.objects[key] = (Path(path).read_bytes(), content_type or "application/octet-stream")
+
+    def get_bytes(self, key):
+        self._check()
+        if key not in self.objects:
+            raise KeyError(key)
+        return self.objects[key][0]
+
+    def stat(self, key):
+        self._check()
+        if key not in self.objects:
+            raise KeyError(key)
+        data, ctype = self.objects[key]
+        return {"size": len(data), "content_type": ctype}
+
+    def open_range(self, key, start, end):
+        import io
+        self._check()
+        if key not in self.objects:
+            raise KeyError(key)
+        return io.BytesIO(self.objects[key][0][start:end + 1])
+
+    def list_keys(self, prefix):
+        self._check()
+        return [k for k in sorted(self.objects) if k.startswith(prefix)]
+
+    def delete(self, key):
+        self._check()
+        self.objects.pop(key, None)
 
 
 class ExampleEventsTest(unittest.TestCase):
@@ -319,12 +371,10 @@ class StudioUpgradeTest(unittest.TestCase):
         self.fail(f"run {run_id} did not finish; status={studio.find_by_id(run_id).meta.get('status')}")
 
     def test_fake_provider_run_edit_version_publish_and_quota(self):
-        repo = Path(self.tmp.name) / "repo"
-        (repo / "examples").mkdir(parents=True)
-        subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
+        s3 = FakeGalleryStore()
         with mock.patch.dict(os.environ, {"STUDIO_FAKE_SLEEP": "0.01"}):
             studio = server.Studio(store=self.store, dev_login=True, dev_key=KEY, import_examples=False,
-                                   workers=1, fake_provider=True, repo_root=repo,
+                                   workers=1, fake_provider=True, gallery_store=s3,
                                    max_runs_per_day=4, retention_days=0, retention_max_runs=0)
             sid = studio.create_dev_session()
             run = studio.submit(sid, {"prompt": "A tiny stub film about a paper boat at dawn.", "shots": 2,
@@ -335,6 +385,23 @@ class StudioUpgradeTest(unittest.TestCase):
             self.assertEqual(done.meta["version"], 1)
             plan = json.loads((done.work / "plan.json").read_text(encoding="utf-8"))
             self.assertEqual(len(plan["shots"]), 2)
+
+            # Publish version 1 to the S3 gallery. No git repo and no GitHub token are involved.
+            pub1 = studio.publish_run(done.id, sid)
+            self.assertTrue(pub1["ok"])
+            self.assertEqual(pub1["storage"], "s3")
+            self.assertTrue(pub1["example_id"].startswith("run-01-"))
+            self.assertNotIn("committed", pub1)
+            self.assertNotIn("pushed", pub1)
+            ex1 = pub1["example_id"]
+            uploaded1 = b"".join(v for k, (v, _) in s3.objects.items() if k.startswith("gallery/media/" + ex1 + "/")).decode("utf-8", "replace")
+            self.assertNotIn("sk_", uploaded1)
+            self.assertNotIn(str(Path(self.tmp.name)), uploaded1)
+            self.assertIn("gallery/media/" + ex1 + "/final.mp4", s3.objects)
+            self.assertIn("gallery/media/" + ex1 + "/events.jsonl", s3.objects)
+            index = json.loads(s3.get_bytes("gallery/data/runs/index.json"))
+            self.assertEqual([r["token"] for r in index["runs"]], [pub1["token"]])
+            self.assertEqual(index["runs"][0]["media_base"], "/gallery-media/" + ex1 + "/")
 
             # Edit creates a second version and keeps the first intact.
             child = studio.edit_run(done.id, sid, {
@@ -365,21 +432,29 @@ class StudioUpgradeTest(unittest.TestCase):
             self.assertEqual(plan_event["data"]["shots"][0]["caption"], "New Dawn Caption")
             self.assertEqual(events[-1]["type"], "run.done")
 
-            # Publish copies the run into examples/, rebuilds the gallery and commits.
-            pub = studio.publish_run(child_done.id, sid)
-            self.assertTrue(pub["ok"])
-            self.assertTrue(pub["example_id"].startswith("run-01-"))
-            self.assertTrue(pub["committed"])
-            ex = repo / "examples" / pub["example_id"]
-            self.assertTrue((ex / "final.mp4").exists())
-            self.assertTrue((ex / "events.jsonl").exists())
-            self.assertTrue((repo / "web" / "data" / "runs" / "index.json").exists())
-            index = json.loads((repo / "web" / "data" / "runs" / "index.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(index["runs"]), 1)
-            self.assertEqual(index["runs"][0]["token"], pub["token"])
-            raw = (ex / "events.jsonl").read_text(encoding="utf-8") + (ex / "meta.json").read_text(encoding="utf-8")
-            self.assertNotIn("sk_", raw)
-            self.assertNotIn(str(Path(self.tmp.name)), raw)
+            # Publish version 2. Version 1 stays in the bucket and in the gallery index.
+            pub2 = studio.publish_run(child_done.id, sid)
+            self.assertTrue(pub2["ok"])
+            self.assertEqual(pub2["storage"], "s3")
+            self.assertTrue(pub2["example_id"].startswith("run-02-"))
+            self.assertNotEqual(pub2["token"], pub1["token"])
+            index = json.loads(s3.get_bytes("gallery/data/runs/index.json"))
+            rows = {r["id"]: r for r in index["runs"]}
+            self.assertEqual(set(rows), {pub1["example_id"], pub2["example_id"]})
+            self.assertEqual(rows[pub2["example_id"]]["parent_id"], done.id)
+            self.assertEqual(rows[pub2["example_id"]]["version"], 2)
+            self.assertEqual(rows[pub1["example_id"]]["version"], 1)
+            self.assertIn("gallery/data/runs/" + pub1["token"] + ".json", s3.objects)
+            self.assertIn("gallery/media/" + pub1["example_id"] + "/final.mp4", s3.objects)
+            payload = json.loads(s3.get_bytes("gallery/data/runs/" + pub2["token"] + ".json"))
+            self.assertEqual(payload["meta"]["media_base"], "/gallery-media/" + pub2["example_id"] + "/")
+            self.assertTrue(payload["events"])
+            self.assertNotIn("sk_", json.dumps(payload))
+            # Publishing the same run again is idempotent: same id, same token, same index size.
+            again_same = publish.publish_run(done.work, done.meta, store=s3)
+            self.assertEqual(again_same["example_id"], pub1["example_id"])
+            self.assertEqual(again_same["token"], pub1["token"])
+            self.assertEqual(len(json.loads(s3.get_bytes("gallery/data/runs/index.json"))["runs"]), 2)
             self.assertTrue(child_done.meta.get("example_id"))
             again = studio.publish_run(child_done.id, sid)
             self.assertTrue(again.get("already_published"))
@@ -448,6 +523,109 @@ class StudioUpgradeTest(unittest.TestCase):
         self.assertFalse(run.work.exists())
         with self.assertRaises(server.ApiError):
             studio.find_by_id(run.id)
+
+
+class GalleryHttpTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.fake = FakeGalleryStore()
+        self.fake.put_bytes("gallery/data/runs/index.json", json.dumps({"runs": [
+            {"id": "run-01-test", "token": "tok_test_123", "title": "Test", "view_url": "/v/tok_test_123",
+             "media_base": "/gallery-media/run-01-test/"}]}).encode(), "application/json")
+        self.fake.put_bytes("gallery/data/runs/tok_test_123.json", json.dumps({
+            "meta": {"id": "run-01-test", "token": "tok_test_123", "media_base": "/gallery-media/run-01-test/",
+                     "status": "done", "title": "Test"}, "events": []}).encode(), "application/json")
+        self.fake.put_bytes("gallery/media/run-01-test/final.mp4", b"0123456789" * 20, "video/mp4")
+        self.studio = server.Studio(store=Path(self.tmp.name), dev_login=True, dev_key=KEY, import_examples=False,
+                                    workers=0, gallery_store=self.fake)
+        self.httpd = server.StudioHTTPServer(("127.0.0.1", 0), server.Handler)
+        self.httpd.studio = self.studio
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmp.cleanup()
+
+    def request(self, path, method="GET", body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        data = json.dumps(body).encode() if isinstance(body, dict) else body
+        hdrs = {"Content-Type": "application/json"} if isinstance(body, dict) else {}
+        hdrs.update(headers or {})
+        conn.request(method, path, body=data, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        out = (resp.status, dict(resp.getheaders()), raw)
+        conn.close()
+        return out
+
+    def test_gallery_routes_media_range_errors_and_fallback(self):
+        status, _, raw = self.request("/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["gallery"], "s3")
+        status, _, raw = self.request("/gallery/data/runs/index.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["runs"][0]["id"], "run-01-test")
+        status, _, raw = self.request("/gallery/data/runs/tok_test_123.json")
+        self.assertEqual(status, 200)
+        status, headers, raw = self.request("/gallery/media/run-01-test/final.mp4")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(raw), 200)
+        self.assertIn("video/mp4", headers.get("Content-Type", ""))
+        self.assertIn("bytes", headers.get("Accept-Ranges", ""))
+        status, headers, raw = self.request("/gallery/media/run-01-test/final.mp4", headers={"Range": "bytes=0-9"})
+        self.assertEqual(status, 206)
+        self.assertEqual(raw, b"0123456789")
+        self.assertEqual(headers.get("Content-Range"), "bytes 0-9/200")
+        self.assertEqual(headers.get("Content-Length"), "10")
+        status, _, raw = self.request("/gallery/media/run-01-test/final.mp4", headers={"Range": "bytes=190-"})
+        self.assertEqual(status, 206)
+        self.assertEqual(raw, b"0123456789")
+        status, _, _ = self.request("/gallery/media/run-01-test/final.mp4", headers={"Range": "bytes=500-"})
+        self.assertEqual(status, 416)
+        status, _, _ = self.request("/gallery/data/runs/missing.json")
+        self.assertEqual(status, 404)
+        status, _, _ = self.request("/gallery/media/run-01-test/..%2fmeta.json")
+        self.assertEqual(status, 404)
+        status, _, _ = self.request("/gallery/media/run-01-test/plan.json")
+        self.assertEqual(status, 404)
+
+        # NUC/S3 unreachable: the public gallery routes answer 503, publish gives a clean 502.
+        self.fake.fail = True
+        status, _, raw = self.request("/gallery/data/runs/index.json")
+        self.assertEqual(status, 503)
+        self.assertNotIn("endpoint unreachable", raw.decode().lower())
+        status, _, _ = self.request("/gallery/media/run-01-test/final.mp4")
+        self.assertEqual(status, 503)
+        sid = self.studio.create_dev_session()
+        run = self.studio.submit(sid, {"prompt": "A tiny film about a paper boat at dawn.", "max_cost": 0.25})
+        run.meta["status"] = "done"
+        run.meta["review_pass"] = True
+        (run.work / "final.mp4").write_bytes(b"x")
+        (run.work / "events.jsonl").write_text(
+            json.dumps({"v": 1, "seq": 1, "ts": "2026-12-19T00:00:00Z", "type": "run.done", "data": {}}) + "\n",
+            encoding="utf-8")
+        with self.assertRaises(server.ApiError) as ctx:
+            self.studio.publish_run(run.id, sid)
+        self.assertEqual(ctx.exception.status, 502)
+        self.assertFalse(run.meta.get("example_id"))
+
+    def test_gallery_off_and_store_error_scrubs_credentials(self):
+        off = server.Studio(store=Path(self.tmp.name) / "unconf", import_examples=False, workers=0,
+                            gallery_store=GalleryStore(endpoint="", bucket="", access_key="", secret_key=""))
+        self.assertFalse(off.gallery_store.configured())
+
+        class BoomClient:
+            def put_object(self, **kwargs):
+                raise RuntimeError("boom AKIATESTKEY123 s3secretvalue")
+
+        store = GalleryStore(endpoint="http://x", bucket="b", access_key="AKIATESTKEY123",
+                             secret_key="s3secretvalue", client=BoomClient())
+        with self.assertRaises(StoreError) as ctx:
+            store.put_bytes("k", b"x")
+        self.assertNotIn("AKIATESTKEY123", str(ctx.exception))
+        self.assertNotIn("s3secretvalue", str(ctx.exception))
 
 
 class BasePathHttpTest(unittest.TestCase):
