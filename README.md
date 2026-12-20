@@ -56,19 +56,21 @@ See [`docs/studio.md`](docs/studio.md) for the OAuth flow, event contract, SSE c
 
 `agent.ts` is a self-contained code agent for Pollinations. It uses the hosted MCP servers `pollinations`, `ffmpeg`, `visuals` and `computer`:
 
-- **pollinations**: `generateImage` (shots), `generateAudio` (narration), `generateText` (vision review), `getBalance` and `getUsage` (cost).
+- **pollinations**: `generateImage` (shots), `generateAudio` (narration), `generateText` (vision review) and `getBalance` (cost; hosted agent tokens cannot use `getUsage`).
 - **ffmpeg**: `runFfmpeg` (title card + shots + narration into one MP4, then review frames) and `probeMedia` (delivery check).
 - **visuals**: `renderTable` (title card PNG).
 - **computer**: `bash` (stores the cut plan in `/workspace/kinoproof/cutplan.json`).
 
-Register it (private first; the quest notes say the Pollinations team makes approved entries public):
+Register it (keep it private; the Pollinations team makes approved entries public):
 
 ```bash
 npx @pollinations/cli agents create --config code-agent.json
 curl https://gen.pollinations.ai/v1/chat/completions \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" -H "Content-Type: application/json" \
-  -d '{"model":"GekkeTovie/kinoproof","messages":[{"role":"user","content":"A 12-second clip about a fox crossing a snowy forest at dawn"}]}'
+  -d '{"model":"community/GekkeTovie/kinoproof","messages":[{"role":"user","content":"A 12-second clip about a fox crossing a snowy forest at dawn"}]}'
 ```
+
+A clean prompt-only hosted run is logged in [`docs/hosted-run-2026-12-20-paper-boat.md`](docs/hosted-run-2026-12-20-paper-boat.md). To try KinoProof without the hosted agent, sign in at the live studio with Pollinations; the run is charged to your own account and capped by the studio limits.
 
 ## Proof: three finished videos
 

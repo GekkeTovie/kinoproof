@@ -11,7 +11,7 @@ KinoProof Studio is a browser front end for the pipeline in `skills/kinoproof/sc
 | Part | Where | Notes |
 | --- | --- | --- |
 | Static frontend, built-in fallback gallery, public viewer | Vercel (`web/` + `vercel.json`) | `vercel deploy --prod` works without a build step. `/runs`, `/studio` and `/v/<token>` rewrite to `index.html`. `/gallery-data/*` and `/gallery-media/*` rewrite to the VPS gallery routes. |
-| Published gallery data and media | NUC MinIO bucket `kinoproof-gallery` (`social-rejects-storage-minio-1`, tailnet `100.64.0.6:9100`), read by the studio server through a reverse SSH tunnel to VPS `127.0.0.1:19100` | Publishing uploads files straight to the bucket. No git commit, push or GitHub token is needed. |
+| Published gallery data and media | NUC MinIO bucket `kinoproof-gallery` (`social-rejects-storage-minio-1`), read by the studio server through a reverse SSH tunnel from NUC `127.0.0.1:9100` to VPS `127.0.0.1:19100` | Publishing uploads files straight to the bucket. No git commit, push or GitHub token is needed. |
 | Live director (start, stop, queue, SSE, real pipeline runs) | VPS `tovie.it.com` (systemd user service `kinoproof-studio`, 127.0.0.1:8910), exposed at `https://kinoproof.vercel.app/studio` through a Vercel rewrite to `kinoproof-origin.185.228.82.238.nip.io` | A run takes 20 s to several minutes of FFmpeg and paid API calls. That does not fit the Vercel function time limit, so the director is a separate long-lived Python process behind Caddy. |
 | Live viewer during a run | Same studio server (`/v/<token>`) | Read-only, no account, same SSE stream as the director view. |
 | Gallery of a live run | `studio_runs/<id>/` until published; then the S3 bucket | A finished, approved run is published with **Publish to gallery**; it appears on `/runs` and `/v/<token>` through the VPS gallery routes. |
@@ -29,7 +29,7 @@ Open <http://127.0.0.1:8787> and sign in with Pollinations. Optional flags:
 
 - `--store <dir>`: where run folders are kept (default `studio_runs/`, gitignored).
 - `--public-url https://studio.example.com`: public base URL, used for the OAuth redirect URI.
-- `--no-examples`: do not import the two example runs into the gallery.
+- `--no-examples`: do not import the example runs into the gallery.
 - `--dev-login`: loopback-only test sign-in with `POLLINATIONS_API_KEY` from the environment. Never use it on a public host; the server refuses to start with it outside loopback.
 
 Environment variables: `STUDIO_HOST`, `STUDIO_PORT`, `STUDIO_STORE`, `STUDIO_PUBLIC_URL`, `STUDIO_DEV_LOGIN=1` (loopback only), `POLLINATIONS_APP_KEY` (optional OAuth client id, see below), `FFMPEG_BIN`, `FFPROBE_BIN`.
@@ -91,7 +91,7 @@ For a live run shared with friends, keep the studio running on the machine or VP
 - Health: `GET /api/health` returns `{"ok": true, "mode": "runner", "provider": "live"}`; `GET /api/config` shows the limits.
 - Update: `cd /home/tovieit/sites/kinoproof && git pull --ff-only`, then `systemctl --user restart kinoproof-studio`.
 - `STUDIO_PUBLIC_URL=https://kinoproof.vercel.app/studio`; the base path `/studio` is derived from it (or set `STUDIO_BASE_PATH`). The studio then prefixes its HTML asset URLs, redirects, SSE/API URLs and cookie path (`Path=/studio`) with that prefix. The OAuth redirect URI is `https://kinoproof.vercel.app/studio/api/auth/callback`.
-- Sign-in uses Pollinations OAuth without an App Key for now (the consent page shows the host name). Set `POLLINATIONS_APP_KEY=pk_...` in the env file to show the app name.
+- Sign-in uses Pollinations OAuth with the App Key (`POLLINATIONS_APP_KEY=pk_...`, set in the mode-600 env file on the VPS); the consent page shows the app name. The redirect URI is `https://kinoproof.vercel.app/studio/api/auth/callback`.
 - Gallery storage: `/home/tovieit/apps/kinoproof/gallery.env` (mode 600, loaded with a second `EnvironmentFile` in the systemd unit) holds `STUDIO_S3_ENDPOINT=http://127.0.0.1:19100`, `STUDIO_S3_BUCKET=kinoproof-gallery`, `STUDIO_S3_REGION`, `STUDIO_S3_ACCESS_KEY` and `STUDIO_S3_SECRET_KEY` (a MinIO user `kinoproof-gallery` with read/write/delete only in that bucket). On the NUC the user unit `kp-s3-tunnel.service` forwards MinIO `127.0.0.1:9100` to VPS `127.0.0.1:19100` over the existing reverse-tunnel key (its VPS authorized_keys line has `permitlisten="127.0.0.1:19100"`). No GitHub token is needed for publishing.
 
 ## Vercel subpath proxy
@@ -133,10 +133,17 @@ Environment variables on the VPS env file (defaults in brackets):
 
 `STUDIO_FAKE_PROVIDER=1` (or `--fake-provider`) switches the worker to `studio/fake_pipeline.py`. It writes the same files and event types as the real director without any Pollinations call, so the whole HTTP chain (sign-in gate, queue, SSE, reconnect, edit version, publish) can be tested end-to-end offline. It is refused together with `--dev-login` on a public HTTPS URL; the production VPS service runs `provider: live`.
 
+## Back-ups, monitoring and health
+
+- Back-up: systemd user timer `kinoproof-backup.timer` (daily, 04:40 with a small random delay) runs `studio/backup.py --store /home/tovieit/apps/kinoproof/store --out /home/tovieit/backups/kinoproof --keep 7 --gallery` with `studio.env` and `gallery.env` included. It writes a mode-600 `kinoproof-<UTC>.tar.gz` (store plus the env files, systemd unit and Caddyfile) into a mode-700 folder and mirrors changed objects from the S3 `kinoproof-gallery` bucket into `backups/kinoproof/gallery/`. Old archives beyond the newest seven are pruned; the gallery mirror is incremental (unchanged sizes are skipped).
+- Monitoring: systemd user timer `kinoproof-monitor.timer` (every 10 minutes) runs `studio/monitor.py --base-url http://127.0.0.1:8910 --base-url https://kinoproof.vercel.app/studio`, which checks `/api/health` and sends an invalid OAuth callback request to both the local and the public URL. The monitor expects a 302 to `/?auth=failed` with no session cookie and exits non-zero otherwise; output goes to `/home/tovieit/apps/kinoproof/monitor.log` and the journal (`systemctl --user status kinoproof-monitor.service`).
+- Pulse: `pulse-beat@kinoproof-studio.timer` registers the service with the existing TovieOS Pulse heartbeat hub; the heartbeat stops when the service is down.
+- Manual check: `python3 studio/monitor.py --base-url http://127.0.0.1:8910 --base-url https://kinoproof.vercel.app/studio`.
+
 ## Tests
 
 ```bash
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
-20 tests. `tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests, stop, the fake-provider run, edit versions, S3 publish with idempotency and version preservation, the gallery routes (index, viewer payload, media Range 200/206/416, path checks, 503 fallback and credential scrubbing), quota, rate limit, queue restart, retention and the `/studio` base path (asset URLs, cookie path, redirects, OAuth redirect URI).
+24 tests. `tests/test_events.py` covers the pipeline event writer, redaction and the budget stop. `tests/test_studio.py` covers OAuth PKCE, session handling, queue limits, SSE framing, viewer read-only access, media Range requests, stop, the fake-provider run, edit versions, S3 publish with idempotency and version preservation, the gallery routes (index, viewer payload, media Range 200/206/416, path checks, 503 fallback and credential scrubbing), quota, rate limit, queue restart, retention and the `/studio` base path (asset URLs, cookie path, redirects, OAuth redirect URI). `tests/test_ops.py` covers the backup archive, rotation and gallery mirror, plus the health and OAuth-callback monitor.
