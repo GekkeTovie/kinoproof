@@ -70,9 +70,9 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"GekkeTovie/kinoproof","messages":[{"role":"user","content":"A 12-second clip about a fox crossing a snowy forest at dawn"}]}'
 ```
 
-## Proof: two finished videos
+## Proof: three finished videos
 
-Both videos were generated end to end by the local pipeline on 2026-12-19 with quest credit (paid credit: 0). Each folder holds the prompt, `plan.json`, generated media, `render/log.txt`, review frames, every review verdict, `director.log`, `final.mp4` and `result.json`.
+All three videos were generated end to end with quest credit (paid credit: 0). The first two ran on the local pipeline on 2026-12-19; Dawn Crossing was run live from KinoProof Studio and published to the gallery. Each folder holds the prompt, `plan.json`, generated media, `render/log.txt`, review frames, every review verdict, `director.log`, `final.mp4` and `result.json`.
 
 | Run | Prompt | Video | Length | Cost (credits) | Repairs |
 | --- | --- | --- | --- | --- | --- |
@@ -80,7 +80,19 @@ Both videos were generated end to end by the local pipeline on 2026-12-19 with q
 | [run-02-sunset](examples/run-02-sunset) | A 15-second narrated explainer for curious kids: why the sky turns orange and red at sunset. | [final.mp4](examples/run-02-sunset/final.mp4) · media link in `result.json` | 19.5 s | $0.0018 final pass (plus $0.0875 for the earlier attempt) | 0 in the final run; an earlier attempt hit a 503 from `mai-image-2.7`, fell back to `flux.1-schnell`, and the reviewer flagged shot 1; the repair-loop gap it exposed was fixed and the run repeated |
 | [run-03-dawn-crossing](examples/run-03-dawn-crossing) | A 12-second narrated clip about a paper boat crossing a rain puddle at dawn. | [final.mp4](examples/run-03-dawn-crossing/final.mp4) · [viewer](https://kinoproof.vercel.app/v/WERB0r4EJobWlbFJVctS0PSjNx-DOu8w) | 12.65 s | $0.0831 | 0; run live from KinoProof Studio, vision review passed round 1, published to the gallery |
 
-The media.pollinations.ai links in `result.json` are unlisted and expire after 30 days; the MP4 files in this repository are the permanent copies. Total quest credit spent while building and running both videos, including the earlier failed attempts: about $0.24 (daily usage history on the account).
+### Showcase: Why Sunsets Glow (run-02-sunset)
+
+[![Contact sheet of Why Sunsets Glow](https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-02-sunset/frames/contact-sheet.jpg)](examples/run-02-sunset/final.mp4)
+
+[Watch final.mp4](examples/run-02-sunset/final.mp4) · [Public viewer](https://kinoproof.vercel.app/v/a_AaKnuFuvpXmS1-l0fIeZc0) · [Gallery](https://kinoproof.vercel.app/runs)
+
+### Showcase: Dawn Crossing (run-03-dawn-crossing)
+
+[![Contact sheet of Dawn Crossing](https://raw.githubusercontent.com/GekkeTovie/kinoproof/main/examples/run-03-dawn-crossing/frames/contact-sheet.jpg)](examples/run-03-dawn-crossing/final.mp4)
+
+[Watch final.mp4](examples/run-03-dawn-crossing/final.mp4) · [Public viewer](https://kinoproof.vercel.app/v/WERB0r4EJobWlbFJVctS0PSjNx-DOu8w) · [Gallery](https://kinoproof.vercel.app/runs)
+
+The media.pollinations.ai links in `result.json` are unlisted and expire after 30 days; the MP4 files in this repository are the permanent copies. Total quest credit spent while building and running all three videos, including the earlier failed attempts: about $0.24 (daily usage history on the account).
 
 ## Upstream skills (unchanged, credited)
 
