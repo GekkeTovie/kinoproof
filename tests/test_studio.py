@@ -610,6 +610,8 @@ class GalleryHttpTest(unittest.TestCase):
             self.studio.publish_run(run.id, sid)
         self.assertEqual(ctx.exception.status, 502)
         self.assertFalse(run.meta.get("example_id"))
+        self.assertNotIn("127.0.0.1", ctx.exception.message)
+        self.assertNotIn("endpoint", ctx.exception.message.lower())
 
     def test_gallery_off_and_store_error_scrubs_credentials(self):
         off = server.Studio(store=Path(self.tmp.name) / "unconf", import_examples=False, workers=0,

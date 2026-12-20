@@ -802,8 +802,9 @@ class Studio:
                     "gallery_url": "/runs", "message": "This run is already in the gallery."}
         try:
             result = publish_example(run.work, run.meta, store=self.gallery_store)
-        except StoreError as exc:
-            raise ApiError(502, "publish_failed", scrub_text(f"Publishing failed: {exc}", run.work))
+        except StoreError:
+            # Keep storage details and internal addresses out of the browser response.
+            raise ApiError(502, "publish_failed", "Publishing failed: the gallery storage is not reachable right now.")
         except Exception as exc:  # noqa: BLE001
             raise ApiError(502, "publish_failed", scrub_text(f"Publishing failed: {exc}", run.work))
         with self.lock:
